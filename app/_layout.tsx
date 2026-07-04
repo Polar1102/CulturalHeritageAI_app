@@ -1,24 +1,59 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import 'react-native-reanimated';
+import { Stack } from "expo-router";
+import { Text, TextInput } from "react-native";
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { AuthProvider } from "@/components/auth-context";
+import { FavoritesProvider } from "@/components/favorites-context";
+import { FeedbackProvider } from "@/components/feedback-context";
 
-export const unstable_settings = {
-  anchor: '(tabs)',
+type ScalableTextComponent = {
+  defaultProps?: {
+    allowFontScaling?: boolean;
+    maxFontSizeMultiplier?: number;
+  };
+};
+
+const textDefaults = Text as unknown as ScalableTextComponent;
+const textInputDefaults = TextInput as unknown as ScalableTextComponent;
+
+textDefaults.defaultProps = {
+  ...textDefaults.defaultProps,
+  allowFontScaling: false,
+  maxFontSizeMultiplier: 1,
+};
+
+textInputDefaults.defaultProps = {
+  ...textInputDefaults.defaultProps,
+  allowFontScaling: false,
+  maxFontSizeMultiplier: 1,
 };
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-      </Stack>
-      <StatusBar style="auto" />
-    </ThemeProvider>
+    <AuthProvider>
+      <FavoritesProvider>
+        <FeedbackProvider>
+          <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="create" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="knowledge-explore" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="recognition-history" options={{ animation: "slide_from_bottom" }} />
+          <Stack.Screen name="recognition-camera" options={{ animation: "fade" }} />
+          <Stack.Screen name="recognition-confirm" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="recognition-analysis" options={{ animation: "fade" }} />
+          <Stack.Screen name="recognition-result" options={{ animation: "fade" }} />
+          <Stack.Screen name="work-detail" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="favorites" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="knowledge-graph" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="profile" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="my-works" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="publish-work" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="feedback-history" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="login" options={{ animation: "fade" }} />
+          <Stack.Screen name="register" options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="knowledge-entry-editor" options={{ animation: "slide_from_right" }} />
+          </Stack>
+        </FeedbackProvider>
+      </FavoritesProvider>
+    </AuthProvider>
   );
 }
