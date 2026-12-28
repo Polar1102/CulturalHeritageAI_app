@@ -11,8 +11,8 @@ import {
   useFeedbackHistory,
 } from "@/components/feedback-context";
 import { FluidPressable } from "@/components/tiedye-ui";
+import { getAppFrameWidth } from "@/utils/layout";
 
-const DESIGN_RATIO = 9 / 19.5;
 const GOLD = "#D6AA5B";
 const GOLD_LIGHT = "#EBCB8A";
 
@@ -52,7 +52,7 @@ const FEEDBACK_CONFIG: Record<FeedbackValue, { color: string; detail: string; la
 export default function FeedbackHistoryScreen() {
   const router = useRouter();
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
+  const frameWidth = getAppFrameWidth(width, height);
   const imageWidth = Math.max(105, Math.min(125, frameWidth * 0.29));
   const { records } = useFeedbackHistory();
   const [filter, setFilter] = useState<FeedbackFilter>("all");

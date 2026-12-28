@@ -16,10 +16,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { FluidPressable } from "@/components/tiedye-ui";
+import { getAppFrameWidth } from "@/utils/layout";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 
-const DESIGN_RATIO = 9 / 19.5;
 export const AUTH_GOLD = "#D5A653";
 export const AUTH_GOLD_LIGHT = "#EBCB8A";
 
@@ -55,7 +55,7 @@ export function HeritageAuthShell({
   onClose: () => void;
 }) {
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
+  const frameWidth = getAppFrameWidth(width, height);
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.safe}>

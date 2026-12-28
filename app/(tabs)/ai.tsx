@@ -17,8 +17,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { colors, FluidPressable, images } from "@/components/tiedye-ui";
+import { getAppFrameWidth } from "@/utils/layout";
 
-const DESIGN_RATIO = 9 / 19.5;
 const clampNoise = (value: number) => Math.max(0, Math.min(1, value));
 
 const records = [
@@ -56,7 +56,7 @@ export default function AI() {
   const router = useRouter();
   const params = useLocalSearchParams<{ reference?: string }>();
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
+  const frameWidth = getAppFrameWidth(width, height);
   const sheetHeight = Math.min(height * 0.58, 540);
   const [showHeader, setShowHeader] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);

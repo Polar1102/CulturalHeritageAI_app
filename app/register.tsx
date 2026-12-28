@@ -38,6 +38,7 @@ export default function RegisterScreen() {
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [role, setRole] = useState<UserRole>("visitor");
   const [agreed, setAgreed] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const canSubmit = useMemo(
     () =>
@@ -56,8 +57,13 @@ export default function RegisterScreen() {
 
   const submit = async () => {
     if (!canSubmit) return;
-    await register({ displayName: username, role });
-    router.replace("/");
+    setNotice("");
+    try {
+      await register({ account, displayName: username, password, role });
+      router.replace("/");
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "注册失败");
+    }
   };
 
   return (
@@ -158,7 +164,15 @@ export default function RegisterScreen() {
             })}
           </View>
 
+          {role === "expert" ? (
+            <View style={styles.materialSlot}>
+              <Ionicons color={AUTH_GOLD_LIGHT} name="document-attach-outline" size={15} />
+              <Text style={styles.materialSlotText}>材料证明入口已预留，后续接入上传与审核</Text>
+            </View>
+          ) : null}
+
           <GoldButton disabled={!canSubmit} label="注册" onPress={submit} />
+          {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
           <FluidPressable onPress={() => setAgreed((value) => !value)} style={styles.agreementRow}>
             <View style={[styles.checkbox, agreed && styles.checkboxActive]}>
@@ -224,6 +238,31 @@ const styles = StyleSheet.create({
   fields: {
     gap: 9,
     marginTop: 18,
+  },
+  materialSlot: {
+    alignItems: "center",
+    alignSelf: "stretch",
+    backgroundColor: "rgba(213,166,83,0.08)",
+    borderColor: "rgba(243,210,143,0.22)",
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 7,
+    marginTop: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  materialSlotText: {
+    color: "#AFA69A",
+    flex: 1,
+    fontSize: 9.5,
+  },
+  notice: {
+    color: "#C7A871",
+    fontSize: 10,
+    lineHeight: 16,
+    marginTop: 9,
+    textAlign: "center",
   },
   roleCard: {
     alignItems: "center",

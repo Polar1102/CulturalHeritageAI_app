@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { StatusBar } from "expo-status-bar";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -14,22 +14,36 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "@/components/auth-context";
 import { FluidPressable } from "@/components/tiedye-ui";
+import { useDataQuery } from "@/hooks/use-data-query";
+import { heritageData, type KnowledgeDraft } from "@/services/data";
+import type { HeritageCategory } from "@/types";
+import { validateKnowledgeEntryForm } from "@/utils/form-validation";
+import { getAppFrameWidth } from "@/utils/layout";
 
-const DESIGN_RATIO = 9 / 19.5;
 const GOLD = "#D6AA5B";
 const GOLD_LIGHT = "#EBCB8A";
 
-const INITIAL_ENTRIES = [
-  { category: "脸谱", summary: "关羽红色脸谱与忠勇文化意象。", title: "关羽脸谱解析" },
-  { category: "瓷器", summary: "清代青花云龙纹的器型、纹样与文化寓意。", title: "清代青花云龙纹" },
-];
+const CATEGORY_LABELS: Record<HeritageCategory, string> = {
+  ceramic: "瓷器",
+  embroidery: "刺绣",
+  face: "脸谱",
+};
+
+function parseCategory(value: string): HeritageCategory | null {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "瓷器" || normalized === "ceramic") return "ceramic";
+  if (normalized === "刺绣" || normalized === "embroidery") return "embroidery";
+  if (normalized === "脸谱" || normalized === "face") return "face";
+  return null;
+}
 
 export default function KnowledgeEntryEditorScreen() {
   const router = useRouter();
   const { height, width } = useWindowDimensions();
   const { isExpert } = useAuth();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
-  const [entries, setEntries] = useState(INITIAL_ENTRIES);
+  const frameWidth = getAppFrameWidth(width, height);
+  const loadEntries = useCallback(() => heritageData.getKnowledgeEntries(), []);
+  const { data: entries, error, loading, setData: setEntries } = useDataQuery(loadEntries, [] as KnowledgeDraft[]);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
@@ -40,7 +54,7 @@ export default function KnowledgeEntryEditorScreen() {
     const entry = entries[index];
     setEditingIndex(index);
     setTitle(entry.title);
-    setCategory(entry.category);
+    setCategory(CATEGORY_LABELS[entry.category]);
     setSummary(entry.summary);
     setNotice("");
   };
@@ -53,19 +67,35 @@ export default function KnowledgeEntryEditorScreen() {
     setNotice("");
   };
 
-  const saveEntry = () => {
-    if (!title.trim() || !category.trim() || !summary.trim()) {
-      setNotice("请完整填写条目名称、类别和内容摘要");
+  const saveEntry = async () => {
+    const validation = validateKnowledgeEntryForm(title, category, summary);
+    if (!validation.ok) {
+      setNotice(validation.message);
       return;
     }
-    const next = { category: category.trim(), summary: summary.trim(), title: title.trim() };
-    if (editingIndex === null) {
-      setEntries((current) => [next, ...current]);
-      setEditingIndex(0);
-    } else {
-      setEntries((current) => current.map((item, index) => (index === editingIndex ? next : item)));
+    const parsedCategory = parseCategory(category);
+    if (!parsedCategory) {
+      setNotice("所属类别仅支持瓷器、刺绣或脸谱");
+      return;
     }
-    setNotice("条目已保存到本地草稿，后端接入后将在此提交审核");
+    try {
+      const currentId = editingIndex === null ? undefined : entries[editingIndex]?.id;
+      const next = await heritageData.saveKnowledgeEntry({
+        category: parsedCategory,
+        id: currentId,
+        summary: summary.trim(),
+        title: title.trim(),
+      });
+      if (editingIndex === null) {
+        setEntries((current) => [next, ...current]);
+        setEditingIndex(0);
+      } else {
+        setEntries((current) => current.map((item, index) => (index === editingIndex ? next : item)));
+      }
+      setNotice("条目已通过统一数据服务保存");
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "知识条目保存失败");
+    }
   };
 
   return (
@@ -102,10 +132,12 @@ export default function KnowledgeEntryEditorScreen() {
             showsVerticalScrollIndicator={false}
           >
             <Text style={styles.sectionTitle}>已有条目</Text>
+            {error ? <Text style={styles.notice}>{error}</Text> : null}
+            {!error && loading ? <Text style={styles.notice}>正在加载知识条目</Text> : null}
             <View style={styles.entryList}>
               {entries.map((entry, index) => (
                 <FluidPressable
-                  key={`${entry.title}-${index}`}
+                  key={entry.id}
                   onPress={() => editEntry(index)}
                   style={[styles.entryCard, editingIndex === index && styles.entryCardActive]}
                 >
@@ -117,7 +149,7 @@ export default function KnowledgeEntryEditorScreen() {
                       {entry.title}
                     </Text>
                     <Text numberOfLines={1} style={styles.entryMeta}>
-                      {entry.category} · 点击修改
+                      {CATEGORY_LABELS[entry.category]} · 点击修改
                     </Text>
                   </View>
                   <Ionicons color="#8C857A" name="chevron-forward" size={18} />

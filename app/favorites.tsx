@@ -1,16 +1,19 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { Image as WorkImage } from "expo-image";
 import { StatusBar } from "expo-status-bar";
-import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FavoriteButton } from "@/components/favorite-button";
 import { useFavorites } from "@/components/favorites-context";
+import { QueryState } from "@/components/query-state";
 import { FluidPressable } from "@/components/tiedye-ui";
-import { PLAZA_WORKS } from "@/constants/plaza";
+import { useDataQuery } from "@/hooks/use-data-query";
+import { heritageData, type DisplayWork } from "@/services/data";
+import { getAppFrameWidth } from "@/utils/layout";
 
-const DESIGN_RATIO = 9 / 19.5;
 const GOLD = "#D6AA5B";
 const GOLD_LIGHT = "#EBCB8A";
 
@@ -25,22 +28,18 @@ const TABS: { id: FavoriteTab; label: string }[] = [
 export default function FavoritesScreen() {
   const router = useRouter();
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
+  const frameWidth = getAppFrameWidth(width, height);
   const imageWidth = Math.max(128, Math.min(155, frameWidth * 0.39));
   const { favoriteIds } = useFavorites();
   const [tab, setTab] = useState<FavoriteTab>("works");
   const [searchVisible, setSearchVisible] = useState(false);
   const [query, setQuery] = useState("");
-
-  const favoriteWorks = useMemo(
-    () =>
-      PLAZA_WORKS.filter(
-        (work) =>
-          favoriteIds.includes(work.id) &&
-          (!query.trim() || `${work.title}${work.categoryLabel}${work.author}`.includes(query.trim())),
-      ),
+  const loadFavorites = useCallback(
+    () => heritageData.listWorks({ favoriteIds, query }),
     [favoriteIds, query],
   );
+  const { data: favoriteWorks, error, loading, reload } = useDataQuery(loadFavorites, [] as DisplayWork[]);
+  useFocusEffect(useCallback(() => { void reload(); }, [reload]));
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.safe}>
@@ -88,15 +87,21 @@ export default function FavoritesScreen() {
         </View>
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          {tab === "works" && favoriteWorks.length ? (
+          {tab === "works" && loading ? (
+            <QueryState message="正在加载收藏" state="loading" />
+          ) : null}
+          {tab === "works" && error ? (
+            <QueryState message={error} onRetry={() => void reload()} state="error" />
+          ) : null}
+          {tab === "works" && !loading && !error && favoriteWorks.length ? (
             favoriteWorks.map((work) => (
               <FluidPressable
                 key={work.id}
                 onPress={() => router.push({ pathname: "/work-detail", params: { id: work.id } })}
                 style={styles.card}
               >
-                <Image
-                  resizeMode={work.category === "ceramic" ? "contain" : "cover"}
+                <WorkImage cachePolicy="none"
+                  contentFit={work.category === "ceramic" ? "contain" : "cover"}
                   source={work.image}
                   style={[
                     styles.cardImage,
@@ -124,7 +129,7 @@ export default function FavoritesScreen() {
                 </View>
               </FluidPressable>
             ))
-          ) : (
+          ) : tab !== "works" || (!loading && !error) ? (
             <View style={styles.emptyState}>
               <Ionicons color="#655F56" name="star-outline" size={44} />
               <Text style={styles.emptyTitle}>
@@ -139,8 +144,8 @@ export default function FavoritesScreen() {
                 </FluidPressable>
               ) : null}
             </View>
-          )}
-          {tab === "works" && favoriteWorks.length ? (
+          ) : null}
+          {tab === "works" && !loading && !error && favoriteWorks.length ? (
             <Text style={styles.endText}>没有更多了</Text>
           ) : null}
         </ScrollView>
@@ -172,6 +177,7 @@ const styles = StyleSheet.create({
   headerShade: { backgroundColor: "rgba(0,0,0,0.24)", height: 180, left: 0, position: "absolute", right: 0, top: 0 },
   headerTitle: { color: "#F3ECE0", flex: 1, fontFamily: "serif", fontSize: 22, textAlign: "center" },
   maskImage: { transform: [{ scaleX: -1 }] },
+  loadNotice: { color: "#8A847C", fontSize: 11, paddingVertical: 12, textAlign: "center" },
   pathText: { color: "#AAA39A", fontSize: 10, lineHeight: 15, marginTop: 8, paddingRight: 8 },
   safe: { alignItems: "center", backgroundColor: "#050505", flex: 1 },
   searchBox: { alignItems: "center", backgroundColor: "#10100F", borderColor: "rgba(214,170,91,0.32)", borderRadius: 18, borderWidth: 1, flexDirection: "row", gap: 8, height: 38, marginBottom: 8, marginHorizontal: 18, paddingHorizontal: 12 },

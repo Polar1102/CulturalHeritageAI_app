@@ -16,9 +16,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { getAppFrameWidth } from "@/utils/layout";
+
 type IconName = ComponentProps<typeof Ionicons>["name"];
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-const DESIGN_RATIO = 9 / 19.5;
 
 export const colors = {
   bg: "#F5F8FD",
@@ -139,7 +140,7 @@ export function AppScreen({
   scroll?: boolean;
 }) {
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
+  const frameWidth = getAppFrameWidth(width, height);
   const content = (
     <View style={[styles.content, { width: frameWidth }]}>{children}</View>
   );

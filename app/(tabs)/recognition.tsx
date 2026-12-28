@@ -1,53 +1,46 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   HeritagePressable,
   HeritageScreen,
-  RecognitionCategorySelector,
-  RecognitionPrimaryButton,
   heritageColors,
 } from "@/components/heritage-recognition-ui";
-import type { RecognitionCategory } from "@/constants/recognition";
+import { useAuth } from "@/components/auth-context";
+import { mobileTheme as ui } from "@/constants/mobile-theme";
+import { pickRecognitionImage } from "@/utils/image-upload";
 
 const VASE_IMAGE = require("@/assets/images/recognition-demo-vase.png");
 
 export default function RecognitionScreen() {
   const router = useRouter();
-  const [category, setCategory] = useState<RecognitionCategory>("auto");
-  const [selectedUri, setSelectedUri] = useState<string | null>(null);
+  const { bottom } = useSafeAreaInsets();
+  const { isAuthenticated } = useAuth();
   const [permissionMessage, setPermissionMessage] = useState("");
 
   const continueWithImage = (uri: string) => {
-    setSelectedUri(uri);
     router.push({
       pathname: "/recognition-confirm",
-      params: { category, uri },
+      params: { category: "auto", uri },
     });
   };
 
   const chooseFromLibrary = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      setPermissionMessage("需要照片访问权限才能选择文物图片");
-      return;
+    const result = await pickRecognitionImage();
+    if (result.error) setPermissionMessage(result.error);
+    if (!result.canceled) {
+      setPermissionMessage("");
+      continueWithImage(result.asset.uri);
     }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      allowsEditing: false,
-      mediaTypes: ["images"],
-      quality: 1,
-    });
-    if (!result.canceled) continueWithImage(result.assets[0].uri);
   };
 
   return (
-    <HeritageScreen includeBottomInset={false}>
+    <HeritageScreen includeBottomInset={false} usePhoneWidth>
       <Image source={VASE_IMAGE} style={styles.backgroundVase} />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 116 + bottom }]} showsVerticalScrollIndicator={false}>
         <View style={styles.titleRow}>
           <View>
             <View style={styles.titleLine}>
@@ -57,53 +50,35 @@ export default function RecognitionScreen() {
             <Text style={styles.subtitle}>从一张图片开始理解文物</Text>
           </View>
           <HeritagePressable
-            onPress={() => router.push("/recognition-history")}
+            accessibilityLabel="识读历史"
+            onPress={() => router.push(isAuthenticated ? "/recognition-history" : "/login")}
             style={styles.historyButton}
           >
             <Ionicons color={heritageColors.gold} name="time-outline" size={29} />
           </HeritagePressable>
         </View>
 
-        <HeritagePressable onPress={chooseFromLibrary} style={styles.uploadCard}>
+        <View style={styles.uploadCard}>
           <View style={styles.uploadIconWrap}>
             <Ionicons color={heritageColors.goldLight} name="image-outline" size={46} />
-            <View style={styles.uploadArrow}>
-              <Ionicons color="#17130C" name="arrow-up" size={16} />
-            </View>
           </View>
-          <Text style={styles.uploadTitle}>上传一张文物图片</Text>
+          <Text style={styles.uploadTitle}>选择一张清晰的照片</Text>
           <Text style={styles.uploadMeta}>支持瓷器、刺绣、脸谱</Text>
-        </HeritagePressable>
-
-        <View style={styles.sourceRow}>
-          <HeritagePressable onPress={chooseFromLibrary} style={styles.sourceButton}>
-            <Ionicons color={heritageColors.gold} name="images-outline" size={25} />
-            <Text style={styles.sourceButtonText}>从相册选择</Text>
-          </HeritagePressable>
-          <HeritagePressable
-            onPress={() =>
-              router.push({ pathname: "/recognition-camera", params: { category } })
-            }
-            style={styles.sourceButton}
-          >
-            <Ionicons color={heritageColors.gold} name="camera-outline" size={26} />
-            <Text style={styles.sourceButtonText}>拍照识读</Text>
-          </HeritagePressable>
+          <View style={styles.sourceRow}>
+            <HeritagePressable
+              onPress={() => router.push({ pathname: "/recognition-camera", params: { category: "auto" } })}
+              style={[styles.sourceButton, styles.primarySource]}
+            >
+              <Ionicons color={ui.color.ink} name="camera-outline" size={21} />
+              <Text style={[styles.sourceButtonText, styles.primarySourceText]}>拍照</Text>
+            </HeritagePressable>
+            <HeritagePressable onPress={chooseFromLibrary} style={styles.sourceButton}>
+              <Ionicons color={ui.color.text} name="images-outline" size={20} />
+              <Text style={styles.sourceButtonText}>从相册选择</Text>
+            </HeritagePressable>
+          </View>
         </View>
-
-        <View style={styles.categorySection}>
-          <Text style={styles.sectionTitle}>预期品类，可不选</Text>
-          <RecognitionCategorySelector onChange={setCategory} value={category} />
-        </View>
-
-        <RecognitionPrimaryButton
-          disabled={!selectedUri}
-          label="开始识读"
-          onPress={() => selectedUri && continueWithImage(selectedUri)}
-        />
-        <Text style={styles.helperText}>
-          {permissionMessage || "请先上传文物图片"}
-        </Text>
+        {permissionMessage ? <Text style={styles.helperText}>{permissionMessage}</Text> : null}
       </ScrollView>
     </HeritageScreen>
   );
@@ -119,10 +94,10 @@ const styles = StyleSheet.create({
     width: 170,
   },
   categorySection: { marginBottom: 24, marginTop: 28 },
-  content: { paddingBottom: 116, paddingHorizontal: 20, paddingTop: 26 },
+  content: { paddingHorizontal: ui.space.gutter, paddingTop: ui.space.section },
   helperText: {
-    color: "#5F5B54",
-    fontSize: 12,
+    color: ui.color.muted,
+    fontSize: ui.size.caption,
     marginTop: 12,
     textAlign: "center",
   },
@@ -141,24 +116,26 @@ const styles = StyleSheet.create({
   },
   sourceButton: {
     alignItems: "center",
-    backgroundColor: "rgba(20,20,20,0.9)",
-    borderColor: heritageColors.border,
-    borderRadius: 20,
+    backgroundColor: ui.color.surface,
+    borderColor: ui.color.border,
+    borderRadius: ui.radius.control,
     borderWidth: 1,
     flex: 1,
     flexDirection: "row",
-    gap: 10,
-    height: 62,
+    gap: 6,
+    minHeight: ui.size.touch,
     justifyContent: "center",
   },
-  sourceButtonText: { color: "#D8D2C8", fontSize: 14, fontWeight: "600" },
-  sourceRow: { flexDirection: "row", gap: 12, marginTop: 16 },
-  subtitle: { color: "#706C65", fontSize: 12, marginTop: 7 },
+  sourceButtonText: { color: ui.color.text, fontSize: ui.size.caption, fontWeight: "600" },
+  sourceRow: { flexDirection: "row", gap: ui.space.gap, marginTop: ui.space.section, width: "100%" },
+  primarySource: { backgroundColor: ui.color.accent },
+  primarySourceText: { color: ui.color.ink },
+  subtitle: { color: ui.color.muted, fontSize: ui.size.caption, marginTop: 7 },
   title: {
     color: heritageColors.text,
     fontFamily: "serif",
-    fontSize: 31,
-    letterSpacing: 3,
+    fontSize: ui.size.title,
+    letterSpacing: 1,
   },
   titleLine: { alignItems: "center", flexDirection: "row", gap: 8 },
   titleRow: {
@@ -180,19 +157,20 @@ const styles = StyleSheet.create({
   },
   uploadCard: {
     alignItems: "center",
-    backgroundColor: "rgba(19,19,19,0.92)",
-    borderColor: heritageColors.gold,
-    borderRadius: 24,
+    backgroundColor: ui.color.surface,
+    borderColor: ui.color.border,
+    borderRadius: ui.radius.card,
     borderWidth: 1,
-    height: 324,
+    paddingHorizontal: 16,
+    paddingVertical: 32,
     justifyContent: "center",
   },
   uploadIconWrap: { marginBottom: 24, position: "relative" },
-  uploadMeta: { color: "#7F7A72", fontSize: 13, marginTop: 12 },
+  uploadMeta: { color: ui.color.muted, fontSize: ui.size.caption, marginTop: 8 },
   uploadTitle: {
-    color: heritageColors.goldLight,
+    color: ui.color.text,
     fontFamily: "serif",
-    fontSize: 22,
+    fontSize: ui.size.heading,
     letterSpacing: 2,
   },
 });

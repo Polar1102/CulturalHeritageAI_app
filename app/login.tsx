@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "@/components/auth-context";
+import { dataSourceMode } from "@/services/data";
 import {
   AuthCard,
   AuthInput,
@@ -36,8 +37,13 @@ export default function LoginScreen() {
 
   const submit = async () => {
     if (!canSubmit) return;
-    await signIn(account);
-    router.replace("/");
+    setNotice("");
+    try {
+      await signIn(account, password, remembered);
+      router.replace("/");
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "登录失败");
+    }
   };
 
   return (
@@ -58,7 +64,7 @@ export default function LoginScreen() {
               icon="phone-portrait-outline"
               keyboardType="email-address"
               onChangeText={setAccount}
-              placeholder="手机号 / 邮箱"
+              placeholder={dataSourceMode === "api" ? "用户名" : "手机号 / 邮箱"}
               value={account}
             />
             <AuthInput

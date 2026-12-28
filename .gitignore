@@ -41,3 +41,15 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Local service data and credentials
+backend/.env
+backend/target/
+backend/uploads/
+backend/.mvn/repository/
+model-service/.env
+model-service/.venv/
+model-service/__pycache__/
+database/**/target/
+.local/
+backend/maven/

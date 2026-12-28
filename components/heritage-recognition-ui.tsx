@@ -1,9 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { StatusBar } from "expo-status-bar";
 import type { ComponentProps, ReactNode } from "react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import {
   Animated,
+  AccessibilityInfo,
   Pressable,
   StyleSheet,
   Text,
@@ -18,6 +19,7 @@ import {
   RECOGNITION_CATEGORIES,
   type RecognitionCategory,
 } from "@/constants/recognition";
+import { getAppFrameWidth } from "@/utils/layout";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 
@@ -31,15 +33,20 @@ export const heritageColors = {
   text: "#F2ECE1",
 };
 
-const DESIGN_RATIO = 9 / 19.5;
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+let reduceMotionEnabled = false;
+
 export function HeritagePressable({
+  accessibilityLabel,
+  accessibilityState,
   children,
   disabled = false,
   onPress,
   style,
 }: {
+  accessibilityLabel?: string;
+  accessibilityState?: import("react-native").AccessibilityState;
   children: ReactNode;
   disabled?: boolean;
   onPress?: () => void;
@@ -48,7 +55,7 @@ export function HeritagePressable({
   const scale = useRef(new Animated.Value(1)).current;
 
   const animate = (toValue: number) => {
-    if (disabled) return;
+    if (disabled || reduceMotionEnabled) return;
     Animated.spring(scale, {
       toValue,
       speed: 28,
@@ -59,6 +66,9 @@ export function HeritagePressable({
 
   return (
     <AnimatedPressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={accessibilityState}
       disabled={disabled}
       onPress={onPress}
       onPressIn={() => animate(0.95)}
@@ -73,12 +83,27 @@ export function HeritagePressable({
 export function HeritageScreen({
   children,
   includeBottomInset = true,
+  usePhoneWidth = false,
 }: {
   children: ReactNode;
   includeBottomInset?: boolean;
+  usePhoneWidth?: boolean;
 }) {
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
+  const frameWidth = getAppFrameWidth(width, height, usePhoneWidth);
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (active) reduceMotionEnabled = enabled;
+    }).catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
+      reduceMotionEnabled = enabled;
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
 
   return (
     <SafeAreaView
@@ -141,7 +166,7 @@ export function RecognitionCategorySelector({
             <Text style={[styles.categoryText, selected && styles.categoryTextSelected]}>
               {category.id === "auto" && compact ? "自动判断" : category.label}
             </Text>
-            {category.id === "auto" && selected ? (
+            {category.id === "auto" && selected && !compact ? (
               <Ionicons color={heritageColors.goldLight} name="sparkles" size={13} />
             ) : null}
           </HeritagePressable>
@@ -192,7 +217,7 @@ const styles = StyleSheet.create({
     height: 45,
     justifyContent: "center",
   },
-  categoryButtonCompact: { height: 43 },
+  categoryButtonCompact: { height: 48, borderRadius: 12 },
   categoryButtonSelected: {
     borderColor: heritageColors.gold,
     borderWidth: 1.5,

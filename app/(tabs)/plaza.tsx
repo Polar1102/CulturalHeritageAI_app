@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useRouter } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Image,
@@ -11,8 +11,10 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FavoriteButton } from "@/components/favorite-button";
+import { QueryState } from "@/components/query-state";
 import {
   HeritagePressable,
   HeritageScreen,
@@ -20,20 +22,43 @@ import {
 } from "@/components/heritage-recognition-ui";
 import {
   PLAZA_CATEGORIES,
-  PLAZA_WORKS,
   type PlazaCategory,
-  type PlazaWork,
 } from "@/constants/plaza";
+import { useDataQuery } from "@/hooks/use-data-query";
+import { heritageData, type DisplayWork } from "@/services/data";
+import { getAppFrameWidth } from "@/utils/layout";
+import { mobileTheme as ui } from "@/constants/mobile-theme";
 
 export default function PlazaScreen() {
   const router = useRouter();
+  const { bottom } = useSafeAreaInsets();
+  const { published, visit } = useLocalSearchParams<{ published?: string; visit?: string }>();
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * (9 / 19.5), 430);
+  const frameWidth = getAppFrameWidth(width, height, true);
   const [category, setCategory] = useState<PlazaCategory>("all");
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const searchProgress = useRef(new Animated.Value(0)).current;
   const searchInput = useRef<TextInput>(null);
+  const feedRef = useRef<ScrollView>(null);
+  const [highlight, setHighlight] = useState<string>();
+  useEffect(() => {
+    if (!published || !visit) return;
+    setCategory("all");
+    setQuery("");
+    setSearchOpen(false);
+    searchProgress.stopAnimation();
+    searchProgress.setValue(0);
+    setHighlight(published);
+    feedRef.current?.scrollTo({ y: 0, animated: false });
+    router.setParams({ published: "", visit: "" });
+  }, [published, router, searchProgress, visit]);
+  const loadWorks = useCallback(
+    () => heritageData.listWorks({ category, query }),
+    [category, query],
+  );
+  const { data: visibleWorks, error, loading, reload } = useDataQuery(loadWorks, [] as DisplayWork[]);
+  useFocusEffect(useCallback(() => { void reload(); }, [reload]));
 
   const toggleSearch = () => {
     if (searchOpen) {
@@ -55,30 +80,13 @@ export default function PlazaScreen() {
     }).start(() => searchInput.current?.focus());
   };
 
-  const visibleWorks = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    const matching = PLAZA_WORKS.filter((work) => {
-      const categoryMatches =
-        category === "all" ||
-        category === "popular" ||
-        work.category === category;
-      const queryMatches =
-        !normalized ||
-        work.title.toLowerCase().includes(normalized) ||
-        work.author.toLowerCase().includes(normalized) ||
-        work.tags.some((tag) => tag.toLowerCase().includes(normalized));
-      return categoryMatches && queryMatches;
-    });
-    return category === "popular" ? [...matching].sort((a, b) => b.saves - a.saves) : matching;
-  }, [category, query]);
-
   const searchWidth = searchProgress.interpolate({
     inputRange: [0, 1],
     outputRange: [46, frameWidth - 38],
   });
 
   return (
-    <HeritageScreen includeBottomInset={false}>
+    <HeritageScreen includeBottomInset={false} usePhoneWidth>
       <View style={styles.header}>
         <Animated.Text style={[styles.title, { opacity: searchProgress.interpolate({ inputRange: [0, 0.7], outputRange: [1, 0] }) }]}>
           作品广场
@@ -87,14 +95,14 @@ export default function PlazaScreen() {
           {searchOpen ? (
             <TextInput
               onChangeText={setQuery}
-              placeholder="搜索作品或作者"
+              placeholder="搜索作品"
               placeholderTextColor="#77736B"
               ref={searchInput}
               style={styles.searchInput}
               value={query}
             />
           ) : null}
-          <HeritagePressable onPress={toggleSearch} style={styles.searchButton}>
+          <HeritagePressable accessibilityLabel={searchOpen ? "关闭搜索" : "搜索作品"} onPress={toggleSearch} style={styles.searchButton}>
             <Ionicons
               color={searchOpen ? heritageColors.goldLight : heritageColors.text}
               name={searchOpen ? "close" : "search-outline"}
@@ -110,6 +118,7 @@ export default function PlazaScreen() {
           return (
             <HeritagePressable
               key={item.id}
+              accessibilityState={{ selected: active }}
               onPress={() => setCategory(item.id)}
               style={styles.categoryButton}
             >
@@ -122,11 +131,16 @@ export default function PlazaScreen() {
         })}
       </View>
 
-      <ScrollView contentContainerStyle={styles.feed} showsVerticalScrollIndicator={false}>
-        {visibleWorks.length ? (
+      <ScrollView ref={feedRef} contentContainerStyle={[styles.feed, { paddingBottom: 118 + bottom }]}
+        automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}>
+        {error ? (
+          <QueryState message={error} state="error" onRetry={() => void reload()} />
+        ) : visibleWorks.length ? (
           visibleWorks.map((work) => (
             <WorkCard
               key={work.id}
+              highlighted={work.id === highlight}
               onPress={() =>
                 router.push({ pathname: "/work-detail", params: { id: work.id } })
               }
@@ -134,30 +148,31 @@ export default function PlazaScreen() {
             />
           ))
         ) : (
-          <View style={styles.emptyState}>
-            <Ionicons color="#514D46" name="search-outline" size={34} />
-            <Text style={styles.emptyTitle}>没有找到相关作品</Text>
-          </View>
+          <QueryState message={loading ? "正在加载作品" : "没有找到相关作品"}
+            state={loading ? "loading" : "empty"} />
         )}
       </ScrollView>
     </HeritageScreen>
   );
 }
 
-function WorkCard({ onPress, work }: { onPress: () => void; work: PlazaWork }) {
+function WorkCard({ highlighted, onPress, work }: { highlighted: boolean; onPress: () => void; work: DisplayWork }) {
   return (
-    <HeritagePressable onPress={onPress} style={styles.workCard}>
+    <View style={[styles.workCard, highlighted && styles.highlightedCard]}>
+      <HeritagePressable accessibilityLabel={work.title} onPress={onPress}>
       <Image
         resizeMode="cover"
         source={work.image}
         style={[styles.workImage, work.id === "guan-yu-mask" && styles.maskImage]}
       />
-      <View style={styles.workShade} />
       <View style={styles.workCopy}>
-        <Text numberOfLines={1} style={styles.workTitle}>
+        <Text numberOfLines={2} style={styles.workTitle}>
           {work.title}
         </Text>
-        <Text style={[styles.workTag, categoryTagStyle[work.category]]}>{work.categoryLabel}</Text>
+        <View style={styles.tagRow}>
+          <Text style={[styles.workTag, categoryTagStyle[work.category]]}>{work.categoryLabel}</Text>
+          {highlighted ? <Text style={styles.highlightLabel}>刚刚保存</Text> : null}
+        </View>
         <View style={styles.authorRow}>
           <Image source={work.avatar} style={styles.avatar} />
           <Text numberOfLines={1} style={styles.authorName}>
@@ -165,10 +180,11 @@ function WorkCard({ onPress, work }: { onPress: () => void; work: PlazaWork }) {
           </Text>
         </View>
       </View>
+      </HeritagePressable>
       <View style={styles.favoritePosition}>
         <FavoriteButton count={work.saves} id={work.id} />
       </View>
-    </HeritagePressable>
+    </View>
   );
 }
 
@@ -179,25 +195,23 @@ const categoryTagStyle = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  authorName: { color: "#B7B1A7", flex: 1, fontSize: 12 },
+  authorName: { color: ui.color.muted, flex: 1, fontSize: ui.size.caption },
   authorRow: { alignItems: "center", flexDirection: "row", gap: 8, marginTop: 13 },
   avatar: { borderRadius: 13, height: 26, width: 26 },
   categoryButton: { alignItems: "center", flex: 1, height: 46, justifyContent: "center" },
   categoryIndicator: { backgroundColor: "transparent", borderRadius: 2, height: 2, marginTop: 8, width: 16 },
   categoryIndicatorActive: { backgroundColor: heritageColors.goldLight },
-  categoryRow: { flexDirection: "row", paddingHorizontal: 17 },
-  categoryText: { color: "#88837A", fontSize: 13 },
+  categoryRow: { flexDirection: "row", paddingHorizontal: ui.space.gutter },
+  categoryText: { color: ui.color.muted, fontSize: ui.size.caption },
   categoryTextActive: { color: heritageColors.goldLight, fontWeight: "700" },
-  emptyState: { alignItems: "center", gap: 12, justifyContent: "center", minHeight: 300 },
-  emptyTitle: { color: "#716C64", fontSize: 14 },
-  favoritePosition: { bottom: 18, position: "absolute", right: 15 },
-  feed: { gap: 13, paddingBottom: 118, paddingHorizontal: 17, paddingTop: 8 },
+  favoritePosition: { top: ui.space.gap, position: "absolute", right: ui.space.gap },
+  feed: { gap: ui.space.gap, paddingHorizontal: ui.space.gutter, paddingTop: 8 },
   header: {
     alignItems: "center",
     flexDirection: "row",
-    height: 80,
+    height: 64,
     justifyContent: "space-between",
-    paddingHorizontal: 19,
+    paddingHorizontal: ui.space.gutter,
     position: "relative",
   },
   maskImage: { transform: [{ scaleX: -1 }] },
@@ -216,25 +230,19 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: 18,
   },
-  title: { color: heritageColors.text, fontFamily: "serif", fontSize: 32, letterSpacing: 3 },
+  title: { color: ui.color.text, fontFamily: "serif", fontSize: ui.size.title, letterSpacing: 1 },
   workCard: {
-    backgroundColor: "#0B0B0B",
-    borderColor: "#3B3731",
-    borderRadius: 17,
+    backgroundColor: ui.color.surface,
+    borderColor: ui.color.border,
+    borderRadius: ui.radius.card,
     borderWidth: 1,
-    height: 238,
     overflow: "hidden",
   },
-  workCopy: { bottom: 17, left: 15, position: "absolute", width: "64%" },
-  workImage: { height: "100%", width: "100%" },
-  workShade: {
-    backgroundColor: "rgba(0,0,0,0.24)",
-    bottom: 0,
-    height: 122,
-    left: 0,
-    position: "absolute",
-    right: 0,
-  },
+  workCopy: { padding: ui.space.card },
+  highlightedCard: { borderColor: ui.color.accent },
+  tagRow: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  highlightLabel: { color: ui.color.accent, fontSize: ui.size.caption },
+  workImage: { aspectRatio: 16 / 9, width: "100%" },
   workTag: {
     alignSelf: "flex-start",
     borderRadius: 4,
@@ -244,5 +252,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
   },
-  workTitle: { color: "#F0EBE1", fontFamily: "serif", fontSize: 18, letterSpacing: 1 },
+  workTitle: { color: ui.color.text, fontFamily: "serif", fontSize: ui.size.heading, lineHeight: 24 },
 });

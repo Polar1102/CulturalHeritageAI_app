@@ -1,4 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { Image as HeroImage } from "expo-image";
 import { StatusBar } from "expo-status-bar";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -18,21 +19,14 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { useAuth } from "@/components/auth-context";
 import { FluidPressable, images } from "@/components/tiedye-ui";
+import { useDataQuery } from "@/hooks/use-data-query";
+import { heritageData, type RecognitionHistoryItem } from "@/services/data";
+import { getAppFrameWidth } from "@/utils/layout";
 
-const DESIGN_RATIO = 9 / 19.5;
 const GOLD = "#D6AA5B";
 const GOLD_LIGHT = "#F0D18E";
-const HOME_BACKGROUND = require("@/assets/images/heritage-home-mask.png");
-const VASE_IMAGE = require("@/assets/images/recognition-demo-vase.png");
-const EMBROIDERY_IMAGE = require("@/assets/images/plaza-suzhou-embroidery.png");
+const HOME_MASK = require("@/assets/images/heritage-home-mask-portrait.png");
 const HISTORY_EXPANDED_LIFT = -112;
-
-const historyItems = [
-  { image: VASE_IMAGE, title: "青花瓷器" },
-  { image: EMBROIDERY_IMAGE, title: "传统刺绣" },
-  { image: HOME_BACKGROUND, title: "脸谱纹样" },
-  { image: images.cloth, title: "织锦纹样" },
-];
 
 function HistoryFade() {
   return (
@@ -49,38 +43,21 @@ function HistoryFade() {
   );
 }
 
-function BackgroundVignette() {
-  return (
-    <Svg pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Defs>
-        <LinearGradient id="home-left-vignette" x1="0" x2="1" y1="0" y2="0">
-          <Stop offset="0" stopColor="#000000" stopOpacity="0.95" />
-          <Stop offset="0.48" stopColor="#000000" stopOpacity="0.54" />
-          <Stop offset="1" stopColor="#000000" stopOpacity="0.02" />
-        </LinearGradient>
-        <LinearGradient id="home-bottom-vignette" x1="0" x2="0" y1="0" y2="1">
-          <Stop offset="0.58" stopColor="#000000" stopOpacity="0" />
-          <Stop offset="1" stopColor="#000000" stopOpacity="0.82" />
-        </LinearGradient>
-      </Defs>
-      <Rect fill="url(#home-left-vignette)" height="100%" width="100%" />
-      <Rect fill="url(#home-bottom-vignette)" height="100%" width="100%" />
-    </Svg>
-  );
-}
 
 export default function Home() {
   const router = useRouter();
   const { isAuthenticated, isExpert } = useAuth();
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
-  const portraitHeight = Math.max(height, frameWidth / DESIGN_RATIO);
-  const backgroundHeight = portraitHeight * 0.62;
-  const backgroundWidth = backgroundHeight * (16 / 9);
+  const frameWidth = getAppFrameWidth(width, height, true);
+  const shortScreen = height < 660;
+  const heroTop = Math.min(210, Math.max(92, height * (shortScreen ? 0.17 : 0.22)));
+  const compactHero = frameWidth < 370;
   const historyLift = useRef(new Animated.Value(0)).current;
   const dragOrigin = useRef(0);
   const expandedRef = useRef(false);
   const [historyExpanded, setHistoryExpanded] = useState(false);
+  const loadHistory = useCallback(() => heritageData.getRecognitionHistory(), []);
+  const { data: historyItems } = useDataQuery(loadHistory, [] as RecognitionHistoryItem[]);
 
   const openHistory = useCallback(() => {
     router.push("/recognition-history");
@@ -132,20 +109,25 @@ export default function Home() {
     <SafeAreaView edges={["top"]} style={styles.safe}>
       <StatusBar style="light" />
       <View style={[styles.frame, { width: frameWidth }]}>
-        <Image
-          resizeMode="contain"
-          source={HOME_BACKGROUND}
-          style={[
-            styles.backgroundImage,
-            {
-              height: backgroundHeight,
-              right: -portraitHeight * 0.22,
-              top: portraitHeight * 0.015,
-              width: backgroundWidth,
-            },
-          ]}
-        />
-        <BackgroundVignette />
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <HeroImage
+            contentFit="cover"
+            contentPosition={{ right: "0%", top: shortScreen ? "41%" : "46%" }}
+            source={HOME_MASK}
+            style={styles.backgroundImage}
+          />
+          <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
+            <Defs>
+              <LinearGradient id="home-title-scrim" x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0" stopColor="#000" stopOpacity="0.82" />
+                <Stop offset="0.36" stopColor="#000" stopOpacity="0.58" />
+                <Stop offset="0.64" stopColor="#000" stopOpacity="0.06" />
+                <Stop offset="1" stopColor="#000" stopOpacity="0" />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#home-title-scrim)" />
+          </Svg>
+        </View>
 
         <View style={styles.topBar}>
           <View style={styles.brand}>
@@ -187,21 +169,22 @@ export default function Home() {
           </FluidPressable>
         ) : null}
 
-        <View style={[styles.heroCopy, { top: Math.max(246, portraitHeight * 0.315) }]}>
-          <Text style={styles.heroTitle}>让器物</Text>
-          <Text style={styles.heroTitleGold}>被重新读懂</Text>
-          <Text style={styles.heroDescription}>
-            上传一张图，识读瓷器、刺绣{"\n"}与脸谱背后的文化线索
-          </Text>
-          <View style={styles.goldRule} />
+        <View style={[styles.hero, { top: heroTop }]}>
+          <View style={[styles.heroCopy, compactHero && styles.heroCopyCompact]}>
+            <Text style={[styles.heroTitle, compactHero && styles.heroTitleCompact]}>让器物</Text>
+            <Text style={[styles.heroTitleGold, compactHero && styles.heroTitleCompact]}>被重新读懂</Text>
+            <Text style={styles.heroDescription}>
+              拍照或选图，读懂瓷器、{"\n"}刺绣与脸谱。
+            </Text>
 
-          <FluidPressable
-            onPress={() => router.push("/recognition")}
-            style={styles.recognitionCta}
-          >
-            <Text style={styles.recognitionCtaText}>开始识读</Text>
-            <Ionicons color="#17140E" name="chevron-forward" size={19} />
-          </FluidPressable>
+            <FluidPressable
+              onPress={() => router.push("/recognition")}
+              style={styles.recognitionCta}
+            >
+              <Text style={styles.recognitionCtaText}>开始识读</Text>
+              <Ionicons color="#17140E" name="chevron-forward" size={19} />
+            </FluidPressable>
+          </View>
         </View>
 
         <Animated.View
@@ -250,12 +233,12 @@ export default function Home() {
               nestedScrollEnabled
               showsHorizontalScrollIndicator={false}
             >
-              {historyItems.map((item) => (
-                <FluidPressable key={item.title} onPress={openHistory} style={styles.historyCard}>
+              {historyItems.slice(0, 4).map((item) => (
+                <FluidPressable key={item.id} onPress={openHistory} style={styles.historyCard}>
                   <Image resizeMode="cover" source={item.image} style={styles.historyImage} />
                   <View style={styles.historyCardShade} />
                   <Text numberOfLines={1} style={styles.historyCardTitle}>
-                    {item.title}
+                    {item.categoryLabel}
                   </Text>
                 </FluidPressable>
               ))}
@@ -298,8 +281,8 @@ const styles = StyleSheet.create({
     width: 40,
   },
   backgroundImage: {
-    position: "absolute",
-    transform: [{ scaleX: -1 }],
+    width: "100%",
+    height: "100%",
   },
   brand: {
     alignItems: "center",
@@ -365,23 +348,23 @@ const styles = StyleSheet.create({
     flex: 1,
     overflow: "hidden",
   },
-  goldRule: {
-    backgroundColor: GOLD,
-    height: 1.5,
-    marginTop: 17,
-    width: 19,
-  },
-  heroCopy: {
-    left: 27,
+  hero: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 4,
+    left: 16,
+    right: 12,
     position: "absolute",
-    width: 268,
   },
+  heroCopy: { width: 187 },
+  heroCopyCompact: { width: 163 },
+  heroTitleCompact: { fontSize: 27, lineHeight: 36, letterSpacing: 0.5 },
   heroDescription: {
-    color: "rgba(239,235,226,0.62)",
+    color: "rgba(239,235,226,0.78)",
     fontSize: 13,
     fontWeight: "400",
     lineHeight: 22,
-    marginTop: 13,
+    marginTop: 10,
   },
   heroTitle: {
     color: "#F4F0E8",
@@ -517,7 +500,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     height: 49,
     justifyContent: "space-between",
-    marginTop: 25,
+    marginTop: 16,
     paddingHorizontal: 22,
     shadowColor: GOLD,
     shadowOffset: { height: 7, width: 0 },

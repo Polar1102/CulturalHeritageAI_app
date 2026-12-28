@@ -1,10 +1,13 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useRef, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { recognitionApi } from "@/api";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { RecognitionFlowSteps, RecognitionPhoto } from "@/components/recognition-flow";
+import { QueryState } from "@/components/query-state";
+import { mobileTheme as ui } from "@/constants/mobile-theme";
 
 import {
-  type FeedbackCategory,
   type FeedbackValue,
   useFeedbackHistory,
 } from "@/components/feedback-context";
@@ -14,93 +17,135 @@ import {
   HeritageScreen,
   heritageColors,
 } from "@/components/heritage-recognition-ui";
-import { normalizeRecognitionCategory, RECOGNITION_DEMO_RESULT } from "@/constants/recognition";
-
-const RESULT_IMAGE = require("@/assets/images/recognition-demo-vase.png");
-
-const FEEDBACK_RESULTS: Record<FeedbackCategory, { confidence: number; path: string }> = {
-  ceramic: { confidence: 86, path: "清代 / 景德镇窑 / 青花 / 梅瓶 / 缠枝莲纹" },
-  embroidery: { confidence: 88, path: "苏绣 / 平针绣 / 花鸟 / 团扇构图" },
-  face: { confidence: 90, path: "整脸 / 红色 / 关羽" },
-};
+import { ANALYSIS_STEPS, normalizeRecognitionCategory, RECOGNITION_CATEGORIES } from "@/constants/recognition";
+import { useDataQuery } from "@/hooks/use-data-query";
+import { dataSourceMode, heritageData, type RecognitionResultView } from "@/services/data";
 
 export default function RecognitionResultScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ category?: string; sessionId?: string }>();
+  const params = useLocalSearchParams<{ category?: string; sessionId?: string; uri?: string }>();
   const { submitFeedback } = useFeedbackHistory();
-  const [favorite, setFavorite] = useState(false);
+  const [showAlternatives, setShowAlternatives] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackValue | null>(null);
+  const [feedbackError, setFeedbackError] = useState("");
+  const savingFeedback = useRef(false);
   const sessionId = useRef(params.sessionId ?? `feedback-${Date.now()}`);
-  const result = RECOGNITION_DEMO_RESULT;
   const normalizedCategory = normalizeRecognitionCategory(params.category);
-  const feedbackCategory: FeedbackCategory =
-    normalizedCategory === "auto" ? "ceramic" : normalizedCategory;
+  const loadResult = useCallback(
+    async () => {
+      const result = await heritageData.getRecognitionResult(params.sessionId, normalizedCategory);
+      return params.uri && params.uri !== "demo"
+        ? { ...result, image: { uri: params.uri } }
+        : result;
+    },
+    [normalizedCategory, params.sessionId, params.uri],
+  );
+  const { data: result, error, reload } = useDataQuery<RecognitionResultView | null>(loadResult, null);
 
-  const handleFeedback = (value: FeedbackValue) => {
+  if (!result) {
+    return (
+      <HeritageScreen usePhoneWidth>
+        <HeritageHeader onBack={() => router.replace("/recognition")} title="识读结果" />
+        <RecognitionFlowSteps current={3} />
+        <QueryState message={error ?? "正在加载识读结果"} state={error ? "error" : "loading"}
+          onRetry={() => void reload()} />
+      </HeritageScreen>
+    );
+  }
+
+  const categoryLabel = RECOGNITION_CATEGORIES.find((item) => item.id === result.category)?.label;
+  const attributeLabels = ANALYSIS_STEPS[result.category];
+  const knowledgeQuery = [...result.primary].reverse().find((value) => value !== "未知") ?? categoryLabel;
+
+  const handleFeedback = async (value: FeedbackValue) => {
+    if (savingFeedback.current) return;
+    savingFeedback.current = true;
+    setFeedbackError("");
+    try {
+      if (dataSourceMode === "api") await recognitionApi.submitFeedback(result.id, value);
+    } catch (reason) {
+      setFeedbackError(reason instanceof Error ? reason.message : "反馈提交失败，请重试");
+      return;
+    } finally {
+      savingFeedback.current = false;
+    }
     const now = new Date();
     const pad = (part: number) => String(part).padStart(2, "0");
     setFeedback(value);
     submitFeedback({
-      category: feedbackCategory,
-      confidence: FEEDBACK_RESULTS[feedbackCategory].confidence,
+      category: result.category,
+      confidence: result.confidence,
       feedback: value,
-      id: sessionId.current,
-      result: FEEDBACK_RESULTS[feedbackCategory].path,
+      id: dataSourceMode === "api" ? result.id : sessionId.current,
+      result: result.primary.join(" / "),
       submittedAt: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
       submittedTimestamp: now.getTime(),
     });
   };
 
   return (
-    <HeritageScreen>
+    <HeritageScreen usePhoneWidth>
       <HeritageHeader
         onBack={() => router.replace("/recognition")}
-        right={
-          <HeritagePressable onPress={() => setFavorite((value) => !value)} style={styles.favoriteButton}>
-            <Ionicons
-              color={heritageColors.goldLight}
-              name={favorite ? "star" : "star-outline"}
-              size={27}
-            />
-          </HeritagePressable>
-        }
         title="识读结果"
       />
+      <RecognitionFlowSteps current={3} />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.resultStage}>
-          <Image resizeMode="contain" source={RESULT_IMAGE} style={styles.resultImage} />
-          <HeritagePressable
-            onPress={() => router.replace("/recognition")}
-            style={styles.retryButton}
-          >
-            <Ionicons color={heritageColors.gold} name="refresh" size={19} />
-            <Text style={styles.retryText}>重新识读</Text>
-          </HeritagePressable>
-        </View>
+        <RecognitionPhoto source={result.image} />
 
         <View style={styles.resultCard}>
-          <Text style={styles.cardEyebrow}>最可能结果 ✦</Text>
+          <Text style={styles.cardEyebrow}>{dataSourceMode === "mock" ? "示例结果" : "最可能结果"}</Text>
           <View style={styles.primaryResultRow}>
-            <Text style={styles.primaryResult}>{result.primary.join(" / ")}</Text>
+            <Text style={styles.primaryResult}>{categoryLabel}</Text>
             <View style={styles.confidenceWrap}>
-              <Text style={styles.confidence}>{result.confidence}%</Text>
-              <Text style={styles.confidenceLabel}>置信度</Text>
+              <Text style={styles.confidence}>{result.confidence}</Text>
+              <Text style={styles.confidenceLabel}>参考分／100</Text>
             </View>
           </View>
-          <View style={styles.resultDivider} />
-          {result.alternatives.map((alternative, index) => (
+          {result.primary.map((value, index) => (
+            <View key={index} style={styles.alternativeRow}>
+              <Text style={styles.attributeLabel}>{attributeLabels[index]?.title}</Text>
+              <Text style={styles.alternativeLabel}>{value}</Text>
+            </View>
+          ))}
+          {result.alternatives.length ? (
+            <HeritagePressable accessibilityState={{ expanded: showAlternatives }}
+              onPress={() => setShowAlternatives((open) => !open)} style={styles.alternativeRow}>
+              <Text style={styles.secondaryActionText}>{showAlternatives ? "收起其他可能" : "查看其他可能"}</Text>
+              <Ionicons color={heritageColors.gold} name={showAlternatives ? "chevron-up" : "chevron-down"} size={16} />
+            </HeritagePressable>
+          ) : null}
+          {showAlternatives && result.alternatives.map((alternative, index) => (
             <View key={alternative.label} style={styles.alternativeRow}>
               <View style={styles.rankCircle}>
                 <Text style={styles.rankText}>{index + 2}</Text>
               </View>
-              <Text numberOfLines={1} style={styles.alternativeLabel}>
+              <Text style={styles.alternativeLabel}>
                 {alternative.label}
               </Text>
-              <Text style={styles.alternativeConfidence}>{alternative.confidence}%</Text>
-              <Ionicons color="#777169" name="chevron-forward" size={17} />
+              <Text style={styles.alternativeConfidence}>{alternative.confidence} 分</Text>
             </View>
           ))}
+        </View>
+
+        {result.summaries[0] ? (
+          <View style={styles.summaryCard}>
+            <Text style={styles.sectionTitle}>{result.summaries[0].title}</Text>
+            <Text style={styles.summaryDetail}>{result.summaries[0].detail}</Text>
+          </View>
+        ) : null}
+        <View style={styles.bottomActions}>
+          <HeritagePressable
+            onPress={() => router.push({
+              pathname: "/knowledge-explore",
+              params: { q: knowledgeQuery },
+            })}
+            style={styles.primaryAction}
+          >
+            <Ionicons color="#17130C" name="reader-outline" size={20} />
+            <Text style={styles.primaryActionText}>探索相关知识</Text>
+          </HeritagePressable>
         </View>
 
         <View style={styles.feedbackCard}>
@@ -130,48 +175,15 @@ export default function RecognitionResultScreen() {
               );
             })}
           </View>
-          {feedback ? <Text style={styles.feedbackSaved}>反馈已记录，可在个人中心查看</Text> : null}
+          {feedbackError || feedback ? (
+            <Text style={styles.feedbackSaved}>{feedbackError || "反馈已记录，可在个人中心查看"}</Text>
+          ) : null}
         </View>
+        <HeritagePressable onPress={() => router.replace("/recognition")} style={styles.retryButton}>
+          <Ionicons color={ui.color.accent} name="refresh" size={18} />
+          <Text style={styles.retryText}>识读另一张照片</Text>
+        </HeritagePressable>
 
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryHeader}>
-            <Ionicons color={heritageColors.gold} name="reader-outline" size={20} />
-            <Text style={styles.sectionTitle}>知识摘要</Text>
-          </View>
-          {result.summaries.map((summary, index) => (
-            <View key={summary.title} style={styles.summaryRow}>
-              <View style={styles.summaryIcon}>
-                <Ionicons
-                  color={heritageColors.gold}
-                  name={index === 0 ? "flower-outline" : index === 1 ? "flask-outline" : "git-network-outline"}
-                  size={20}
-                />
-              </View>
-              <View style={styles.summaryCopy}>
-                <Text style={styles.summaryTitle}>{summary.title}</Text>
-                <Text style={styles.summaryDetail}>{summary.detail}</Text>
-              </View>
-              <Ionicons color="#777169" name="chevron-forward" size={17} />
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.bottomActions}>
-          <HeritagePressable
-            onPress={() => router.push("/knowledge-explore")}
-            style={styles.secondaryAction}
-          >
-            <Ionicons color={heritageColors.gold} name="document-text-outline" size={20} />
-            <Text style={styles.secondaryActionText}>查看知识卡片</Text>
-          </HeritagePressable>
-          <HeritagePressable
-            onPress={() => router.push("/knowledge-explore")}
-            style={styles.primaryAction}
-          >
-            <Ionicons color="#17130C" name="git-network-outline" size={20} />
-            <Text style={styles.primaryActionText}>展开图谱</Text>
-          </HeritagePressable>
-        </View>
       </ScrollView>
     </HeritageScreen>
   );
@@ -179,14 +191,15 @@ export default function RecognitionResultScreen() {
 
 const styles = StyleSheet.create({
   alternativeConfidence: { color: "#AAA49A", fontFamily: "serif", fontSize: 13 },
-  alternativeLabel: { color: "#AAA49A", flex: 1, fontSize: 11 },
+  alternativeLabel: { color: ui.color.muted, flex: 1, fontSize: ui.size.caption },
+  attributeLabel: { color: ui.color.text, minWidth: 58, fontSize: ui.size.caption },
   alternativeRow: { alignItems: "center", flexDirection: "row", gap: 8, marginTop: 14 },
   bottomActions: { flexDirection: "row", gap: 10, marginTop: 14 },
   cardEyebrow: { color: "#C7BCA9", fontSize: 12, letterSpacing: 1 },
   confidence: { color: heritageColors.goldLight, fontFamily: "serif", fontSize: 25 },
   confidenceLabel: { color: "#736E66", fontSize: 10, marginTop: 2 },
   confidenceWrap: { alignItems: "center", width: 72 },
-  content: { paddingBottom: 28, paddingHorizontal: 18 },
+  content: { gap: ui.space.gap, paddingBottom: 24, paddingHorizontal: ui.space.gutter },
   favoriteButton: { alignItems: "center", height: 40, justifyContent: "center", width: 40 },
   feedbackButton: {
     alignItems: "center",
@@ -195,8 +208,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flex: 1,
     flexDirection: "row",
-    gap: 6,
-    height: 42,
+    gap: 4,
+    minHeight: ui.size.touch,
     justifyContent: "center",
   },
   feedbackButtonSelected: { borderColor: heritageColors.gold },
@@ -210,8 +223,10 @@ const styles = StyleSheet.create({
   },
   feedbackRow: { flexDirection: "row", gap: 8, marginTop: 14 },
   feedbackSaved: { color: "#817A70", fontSize: 10, marginTop: 10, textAlign: "center" },
-  feedbackText: { color: "#77736D", fontSize: 12 },
+  feedbackText: { color: ui.color.muted, fontSize: 12 },
   feedbackTextSelected: { color: heritageColors.goldLight },
+  loadingState: { alignItems: "center", flex: 1, justifyContent: "center" },
+  loadingText: { color: "#77736C", fontSize: 12, marginTop: 12 },
   primaryAction: {
     alignItems: "center",
     backgroundColor: heritageColors.goldLight,
@@ -227,10 +242,10 @@ const styles = StyleSheet.create({
     color: heritageColors.goldLight,
     flex: 1,
     fontFamily: "serif",
-    fontSize: 21,
-    lineHeight: 31,
+    fontSize: 19,
+    lineHeight: 27,
   },
-  primaryResultRow: { alignItems: "center", flexDirection: "row", marginTop: 12 },
+  primaryResultRow: { alignItems: "flex-start", flexDirection: "row", gap: 8, marginTop: 8 },
   rankCircle: {
     alignItems: "center",
     borderColor: "#665A45",
@@ -242,30 +257,26 @@ const styles = StyleSheet.create({
   },
   rankText: { color: heritageColors.goldLight, fontFamily: "serif", fontSize: 12 },
   resultCard: {
-    backgroundColor: "rgba(20,20,20,0.96)",
-    borderColor: "#454038",
-    borderRadius: 18,
+    backgroundColor: ui.color.surface,
+    borderColor: ui.color.border,
+    borderRadius: ui.radius.card,
     borderWidth: 1,
-    padding: 17,
+    padding: ui.space.card,
   },
   resultDivider: { backgroundColor: "#34312C", height: 1, marginTop: 15 },
-  resultImage: { height: "100%", width: "100%" },
-  resultStage: { height: 360, position: "relative" },
   retryButton: {
     alignItems: "center",
     backgroundColor: "rgba(17,17,17,0.9)",
     borderColor: "#454039",
     borderRadius: 12,
     borderWidth: 1,
-    bottom: 16,
     flexDirection: "row",
     gap: 7,
-    height: 40,
+    minHeight: ui.size.touch,
+    justifyContent: "center",
     paddingHorizontal: 13,
-    position: "absolute",
-    right: 0,
   },
-  retryText: { color: "#A29C92", fontSize: 12 },
+  retryText: { color: ui.color.text, fontSize: ui.size.caption },
   secondaryAction: {
     alignItems: "center",
     borderColor: heritageColors.gold,

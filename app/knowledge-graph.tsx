@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import {
@@ -7,12 +8,25 @@ import {
   HeritageScreen,
   heritageColors,
 } from "@/components/heritage-recognition-ui";
-import { getPlazaWork } from "@/constants/plaza";
+import { useDataQuery } from "@/hooks/use-data-query";
+import { heritageData, type DisplayWork } from "@/services/data";
 
 export default function KnowledgeGraphScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string }>();
-  const work = getPlazaWork(params.id);
+  const loadWork = useCallback(() => heritageData.getWork(params.id), [params.id]);
+  const { data: work, error } = useDataQuery<DisplayWork | null>(loadWork, null);
+
+  if (!work) {
+    return (
+      <HeritageScreen>
+        <HeritageHeader onBack={() => router.back()} title="关联图谱" />
+        <View style={styles.loadingState}>
+          <Text style={styles.loadingText}>{error ?? "正在加载关联数据"}</Text>
+        </View>
+      </HeritageScreen>
+    );
+  }
   const nodes = work.path.slice(0, 5);
 
   return (
@@ -61,6 +75,8 @@ const styles = StyleSheet.create({
   graph: { alignSelf: "center", borderColor: "rgba(214,170,91,0.24)", borderRadius: 170, borderWidth: 1, height: 340, marginTop: 52, position: "relative", width: 340 },
   legend: { alignItems: "center", alignSelf: "center", backgroundColor: "#10100F", borderColor: "#38342E", borderRadius: 18, borderWidth: 1, flexDirection: "row", gap: 9, marginTop: 42, paddingHorizontal: 16, paddingVertical: 12 },
   legendText: { color: "#7D776E", fontSize: 11 },
+  loadingState: { alignItems: "center", flex: 1, justifyContent: "center" },
+  loadingText: { color: "#7D776E", fontSize: 12 },
   line: { backgroundColor: "rgba(214,170,91,0.34)", height: 1, left: "50%", position: "absolute", top: "50%", width: 125 },
   lineFour: { transform: [{ rotate: "145deg" }] },
   lineOne: { transform: [{ rotate: "-145deg" }] },

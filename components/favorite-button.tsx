@@ -1,7 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import { useRef } from "react";
-import { Animated, Pressable, StyleSheet, Text } from "react-native";
+import { Alert, Animated, Platform, Pressable, StyleSheet, Text } from "react-native";
+import { dataSourceMode } from "@/services/data";
 
 import { useFavorites } from "@/components/favorites-context";
 import { heritageColors } from "@/components/heritage-recognition-ui";
@@ -19,8 +20,20 @@ export function FavoriteButton({
   const selected = isFavorite(id);
   const scale = useRef(new Animated.Value(1)).current;
 
-  const handlePress = () => {
-    toggleFavorite(id);
+  const pending = useRef(false);
+  const handlePress = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    try {
+      await toggleFavorite(id);
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "收藏操作失败";
+      if (Platform.OS === "web") globalThis.alert(message);
+      else Alert.alert("收藏", message);
+      return;
+    } finally {
+      pending.current = false;
+    }
     Haptics.selectionAsync().catch(() => undefined);
     Animated.sequence([
       Animated.spring(scale, { toValue: 1.28, speed: 32, bounciness: 12, useNativeDriver: true }),
@@ -46,7 +59,7 @@ export function FavoriteButton({
       </Animated.View>
       {typeof count === "number" ? (
         <Text style={[styles.count, selected && styles.countSelected]}>
-          {formatCount(count + (selected ? 1 : 0))}
+          {formatCount(count + (selected && dataSourceMode === "mock" ? 1 : 0))}
         </Text>
       ) : null}
     </Pressable>

@@ -1,11 +1,12 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { Image as WorkImage } from "expo-image";
 import { StatusBar } from "expo-status-bar";
-import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  Platform,
   Image,
-  type ImageSourcePropType,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,60 +16,15 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FluidPressable } from "@/components/tiedye-ui";
+import { QueryState } from "@/components/query-state";
+import { useDataQuery } from "@/hooks/use-data-query";
+import { heritageData, type PersonalWork } from "@/services/data";
+import { getAppFrameWidth } from "@/utils/layout";
 
-const DESIGN_RATIO = 9 / 19.5;
 const GOLD_LIGHT = "#EBCB8A";
 
 type Category = "all" | "ceramic" | "embroidery" | "face";
 type Visibility = "all" | "public" | "private";
-
-type PersonalWork = {
-  category: Exclude<Category, "all">;
-  categoryLabel: string;
-  id: string;
-  image: ImageSourcePropType;
-  likes: number;
-  saves: number;
-  title: string;
-  views: number;
-  visibility: Exclude<Visibility, "all">;
-};
-
-const INITIAL_WORKS: PersonalWork[] = [
-  {
-    category: "ceramic",
-    categoryLabel: "瓷器",
-    id: "dragon-vase",
-    image: require("@/assets/images/recognition-demo-vase.png"),
-    likes: 328,
-    saves: 156,
-    title: "青花龙纹梅瓶",
-    views: 1268,
-    visibility: "public",
-  },
-  {
-    category: "embroidery",
-    categoryLabel: "刺绣",
-    id: "embroidered-bird",
-    image: require("@/assets/images/plaza-suzhou-embroidery.png"),
-    likes: 214,
-    saves: 98,
-    title: "苏绣喜鹊登梅",
-    views: 842,
-    visibility: "private",
-  },
-  {
-    category: "face",
-    categoryLabel: "脸谱",
-    id: "loyal-mask",
-    image: require("@/assets/images/heritage-home-mask.png"),
-    likes: 512,
-    saves: 267,
-    title: "关羽脸谱 · 忠勇",
-    views: 2153,
-    visibility: "public",
-  },
-];
 
 const CATEGORY_FILTERS: { id: Category; label: string }[] = [
   { id: "all", label: "全部" },
@@ -85,12 +41,16 @@ const VISIBILITY_FILTERS: { id: Visibility; label: string }[] = [
 export default function MyWorksScreen() {
   const router = useRouter();
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
+  const frameWidth = getAppFrameWidth(width, height);
   const imageHeight = Math.max(154, Math.min(188, (frameWidth - 36) * 0.47));
-  const [works, setWorks] = useState(INITIAL_WORKS);
+  const loadWorks = useCallback(() => heritageData.getMyWorks(), []);
+  const { data: works, error, loading, reload, setData: setWorks } = useDataQuery(loadWorks, [] as PersonalWork[]);
+  useFocusEffect(useCallback(() => { void reload(); }, [reload]));
+  const [actionError, setActionError] = useState("");
+  const pending = useRef(false);
   const [category, setCategory] = useState<Category>("all");
   const [visibility, setVisibility] = useState<Visibility>("all");
-  const [openMenu, setOpenMenu] = useState<string | null>(INITIAL_WORKS[0].id);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   const filteredWorks = useMemo(
     () =>
@@ -102,25 +62,44 @@ export default function MyWorksScreen() {
     [category, visibility, works],
   );
 
-  const togglePrivate = (id: string) => {
-    setWorks((current) =>
-      current.map((work) =>
-        work.id === id
-          ? { ...work, visibility: work.visibility === "public" ? "private" : "public" }
-          : work,
-      ),
-    );
-    setOpenMenu(null);
+  const runAction = async (action: () => Promise<void>) => {
+    if (pending.current) return;
+    pending.current = true;
+    setActionError("");
+    try {
+      await action();
+      setOpenMenu(null);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : "作品操作失败，请重试");
+    } finally {
+      pending.current = false;
+    }
   };
 
+  const togglePrivate = (id: string) => runAction(async () => {
+    const current = works.find((work) => work.id === id);
+    if (!current) return;
+    const updated = await heritageData.setWorkVisibility(
+      id,
+      current.visibility === "public" ? "private" : "public",
+    );
+    setWorks((items) => items.map((work) => (work.id === id ? updated : work)));
+  });
+
   const deleteWork = (work: PersonalWork) => {
-    Alert.alert("删除作品", `确认删除“${work.title}”吗？删除后无法恢复。`, [
+    const message = `确认删除“${work.title}”吗？删除后无法恢复。`;
+    const remove = () => runAction(async () => {
+      await heritageData.deleteWork(work.id);
+      setWorks((current) => current.filter((item) => item.id !== work.id));
+    });
+    if (Platform.OS === "web") {
+      if (globalThis.confirm(message)) void remove();
+      return;
+    }
+    Alert.alert("删除作品", message, [
       { style: "cancel", text: "取消" },
       {
-        onPress: () => {
-          setWorks((current) => current.filter((item) => item.id !== work.id));
-          setOpenMenu(null);
-        },
+        onPress: () => { void remove(); },
         style: "destructive",
         text: "删除",
       },
@@ -188,12 +167,17 @@ export default function MyWorksScreen() {
           onScrollBeginDrag={() => setOpenMenu(null)}
           showsVerticalScrollIndicator={false}
         >
+          {actionError ? <Text style={styles.emptyTitle}>{actionError}</Text> : null}
+          {loading && works.length === 0 ? <QueryState compact message="正在加载作品" state="loading" /> : null}
+          {error && works.length === 0 ? (
+            <QueryState compact message={error} onRetry={() => void reload()} state="error" />
+          ) : null}
           {filteredWorks.map((work) => {
             const menuVisible = openMenu === work.id;
             return (
               <View key={work.id} style={[styles.workCard, menuVisible && styles.workCardRaised]}>
-                <Image
-                  resizeMode="cover"
+                <WorkImage cachePolicy="none"
+                  contentFit="cover"
                   source={work.image}
                   style={[styles.workImage, { height: imageHeight }]}
                 />
@@ -278,11 +262,8 @@ export default function MyWorksScreen() {
             );
           })}
 
-          {filteredWorks.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Ionicons color="#655F55" name="images-outline" size={38} />
-              <Text style={styles.emptyTitle}>暂无符合条件的作品</Text>
-            </View>
+          {!loading && !error && filteredWorks.length === 0 ? (
+            <QueryState compact state="empty" message="暂无符合条件的作品" />
           ) : null}
         </ScrollView>
       </View>

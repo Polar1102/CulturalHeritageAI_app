@@ -2,8 +2,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-export type FeedbackValue = "correct" | "partial" | "wrong";
-export type FeedbackCategory = "ceramic" | "embroidery" | "face";
+import type { FeedbackValue, HeritageCategory } from "@/types";
+
+export type { FeedbackValue } from "@/types";
+export type FeedbackCategory = HeritageCategory;
 
 export type FeedbackRecord = {
   category: FeedbackCategory;

@@ -1,11 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { StatusBar } from "expo-status-bar";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
   Animated,
   Image,
-  ImageSourcePropType,
   Keyboard,
   ScrollView,
   StyleSheet,
@@ -26,130 +25,14 @@ import Svg, {
 } from "react-native-svg";
 
 import { FluidPressable } from "@/components/tiedye-ui";
+import { QueryState } from "@/components/query-state";
+import { useDataQuery } from "@/hooks/use-data-query";
+import { heritageData, type KnowledgeTheme } from "@/services/data";
+import { getAppFrameWidth } from "@/utils/layout";
 
-const DESIGN_RATIO = 9 / 19.5;
 const GOLD = "#D6AA5B";
 const GOLD_LIGHT = "#EAC985";
-const FACE_IMAGE = require("@/assets/images/heritage-home-mask.png");
-const VASE_IMAGE = require("@/assets/images/recognition-demo-vase.png");
-const EMBROIDERY_IMAGE = require("@/assets/images/plaza-suzhou-embroidery.png");
-
-type ThemeKey = "face" | "ceramic" | "embroidery";
-
-type ResultCard = {
-  description: string;
-  image?: ImageSourcePropType;
-  label: string;
-  title: string;
-  tone: "gold" | "green" | "red";
-  conceptText?: string;
-};
-
-type KnowledgeTheme = {
-  background: ImageSourcePropType;
-  cards: ResultCard[];
-  graph: [string, string, string, string, string];
-  summary: string;
-};
-
 const RELATED_SEARCHES = ["清代青花龙纹瓷器", "刺绣云纹寓意", "关羽脸谱与忠勇"];
-
-// The API can replace this map directly once search and knowledge-graph endpoints are ready.
-const KNOWLEDGE_THEMES: Record<ThemeKey, KnowledgeTheme> = {
-  face: {
-    background: FACE_IMAGE,
-    summary:
-      "红色在传统文化中象征正气与力量，代表赤胆忠心与无畏勇武。在京剧脸谱艺术中，红色用于塑造关羽等忠勇人物形象，凸显其刚烈正直、重义守信的性格特征，深受观众认同与敬仰。",
-    cards: [
-      {
-        description: "解析关羽脸谱的色彩、图案与象征意义，理解红色脸谱背后的文化逻辑。",
-        image: FACE_IMAGE,
-        label: "知识卡片",
-        title: "关羽脸谱解析",
-        tone: "gold",
-      },
-      {
-        description: "清代官窑青花云龙纹典型器，纹饰寓意祥瑞威仪，体现皇家审美与工艺高度。",
-        image: VASE_IMAGE,
-        label: "相关作品",
-        title: "清代青花云龙盘",
-        tone: "green",
-      },
-      {
-        conceptText: "忠\n勇",
-        description: "中国传统文化中推崇的重要价值取向，体现忠诚、勇敢与担当的精神内核。",
-        label: "文化概念",
-        title: "忠勇意象",
-        tone: "red",
-      },
-    ],
-    graph: ["关羽脸谱", "青花瓷", "云纹", "忠勇精神", "三国文化"],
-  },
-  ceramic: {
-    background: VASE_IMAGE,
-    summary:
-      "青花瓷以钴料在瓷胎上绘制纹样，经透明釉覆盖后高温烧成。清代青花器在胎釉、发色与构图上趋于成熟，龙纹常与云气、海水等组合，既体现秩序与威仪，也承载祈福纳祥的文化愿望。",
-    cards: [
-      {
-        description: "从胎釉、青花发色与器型入手，理解清代青花瓷的典型鉴识特征。",
-        image: VASE_IMAGE,
-        label: "知识卡片",
-        title: "清代青花瓷鉴识",
-        tone: "gold",
-      },
-      {
-        description: "云龙纹以流动云气衬托龙形，构成传统器物中极具代表性的祥瑞图式。",
-        image: VASE_IMAGE,
-        label: "相关作品",
-        title: "青花云龙纹梅瓶",
-        tone: "green",
-      },
-      {
-        conceptText: "祥\n瑞",
-        description: "器物纹样借自然形象表达平安、昌盛与秩序，是传统造物中的核心寓意。",
-        label: "文化概念",
-        title: "祥瑞意象",
-        tone: "red",
-      },
-    ],
-    graph: ["青花瓷", "清代", "景德镇", "云龙纹", "钴料"],
-  },
-  embroidery: {
-    background: EMBROIDERY_IMAGE,
-    summary:
-      "传统刺绣以针线塑造纹样与层次，云纹因形态流动、寓意吉祥而被广泛使用。不同绣种通过套针、抢针、平针等技法表现细腻过渡，使花鸟、云气与祥瑞主题在织物上形成独特的地域风格。",
-    cards: [
-      {
-        description: "识别传统刺绣中的针法、构图和丝线光泽，理解不同绣种的表现方式。",
-        image: EMBROIDERY_IMAGE,
-        label: "知识卡片",
-        title: "传统刺绣针法解析",
-        tone: "gold",
-      },
-      {
-        description: "花鸟题材通过细密丝线与层次晕染，呈现苏绣清雅、细腻的艺术特征。",
-        image: EMBROIDERY_IMAGE,
-        label: "相关作品",
-        title: "苏绣花鸟图屏风",
-        tone: "green",
-      },
-      {
-        conceptText: "如\n意",
-        description: "云纹以舒展连续的形态象征祥瑞绵延，常与花鸟、瑞兽共同构成吉祥图案。",
-        label: "文化概念",
-        title: "云纹寓意",
-        tone: "red",
-      },
-    ],
-    graph: ["刺绣云纹", "苏绣", "花鸟", "吉祥寓意", "丝线技法"],
-  },
-};
-
-function resolveTheme(query: string): ThemeKey {
-  if (/瓷|青花|龙纹|器物/.test(query)) return "ceramic";
-  if (/绣|刺绣|云纹|丝线/.test(query)) return "embroidery";
-  return "face";
-}
 
 function HeaderShade() {
   return (
@@ -180,7 +63,7 @@ function ConceptThumb({ text }: { text: string }) {
   );
 }
 
-function KnowledgeGraph({ labels }: { labels: KnowledgeTheme["graph"] }) {
+function KnowledgeGraph({ labels }: { labels: NonNullable<KnowledgeTheme["graph"]> }) {
   const [center, topLeft, bottomLeft, topRight, bottomRight] = labels;
 
   return (
@@ -221,23 +104,29 @@ function KnowledgeGraph({ labels }: { labels: KnowledgeTheme["graph"] }) {
 
 export default function KnowledgeExploreScreen() {
   const router = useRouter();
+  const { q } = useLocalSearchParams<{ q?: string }>();
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
-  const [query, setQuery] = useState("");
-  const [themeKey, setThemeKey] = useState<ThemeKey>("face");
+  const frameWidth = getAppFrameWidth(width, height);
+  const [query, setQuery] = useState(q ?? "");
+  const [submittedQuery, setSubmittedQuery] = useState(q?.trim() || "关羽脸谱与忠勇");
   const transition = useRef(new Animated.Value(1)).current;
-  const theme = KNOWLEDGE_THEMES[themeKey];
+  const loadTheme = useCallback(() => heritageData.getKnowledgeTheme(submittedQuery), [submittedQuery]);
+  const { data: theme, error, loading, reload } = useDataQuery<KnowledgeTheme | null>(loadTheme, null);
 
   const runSearch = useCallback(
     (nextQuery: string) => {
       Keyboard.dismiss();
-      const nextTheme = resolveTheme(nextQuery);
+      const term = nextQuery.trim() || q?.trim() || "关羽脸谱与忠勇";
+      if (term === submittedQuery) {
+        void reload();
+        return;
+      }
       Animated.timing(transition, {
         duration: 110,
         toValue: 0,
         useNativeDriver: true,
       }).start(() => {
-        setThemeKey(nextTheme);
+        setSubmittedQuery(term);
         transition.setValue(0);
         Animated.spring(transition, {
           bounciness: 4,
@@ -247,7 +136,7 @@ export default function KnowledgeExploreScreen() {
         }).start();
       });
     },
-    [transition],
+    [q, reload, submittedQuery, transition],
   );
 
   const selectRelated = (item: string) => {
@@ -276,7 +165,7 @@ export default function KnowledgeExploreScreen() {
             },
           ]}
         >
-          <Image resizeMode="cover" source={theme.background} style={styles.headerImage} />
+          {theme ? <Image resizeMode="cover" source={theme.background} style={styles.headerImage} /> : null}
           <HeaderShade />
         </Animated.View>
 
@@ -322,7 +211,13 @@ export default function KnowledgeExploreScreen() {
             ))}
           </View>
 
-          <Animated.View
+          {error ? <QueryState message={error} onRetry={() => void reload()} state="error" /> : null}
+          {!error && loading ? <QueryState message="正在查询知识内容" state="loading" /> : null}
+          {!error && !loading && theme && !theme.cards.length ? (
+            <QueryState message="没有找到相关条目，试试更短的关键词。" state="empty" />
+          ) : null}
+
+          {!loading && !error && theme && theme.cards.length > 0 ? <Animated.View
             style={{
               opacity: transition,
               transform: [
@@ -335,18 +230,18 @@ export default function KnowledgeExploreScreen() {
               ],
             }}
           >
-            <View style={styles.summaryCard}>
+            {theme.summary ? <View style={styles.summaryCard}>
               <View style={styles.summaryTitleRow}>
                 <Ionicons color={GOLD_LIGHT} name="sparkles-outline" size={23} />
                 <Text style={styles.summaryTitle}>智能摘要</Text>
               </View>
               <Text style={styles.summaryText}>{theme.summary}</Text>
               <Ionicons color={GOLD_LIGHT} name="sparkles" size={18} style={styles.summarySparkle} />
-            </View>
+            </View> : null}
 
             <View style={styles.resultList}>
               {theme.cards.map((card) => (
-                <FluidPressable key={card.title} onPress={() => undefined} style={styles.resultCard}>
+                <View key={card.id ?? card.title} style={styles.resultCard}>
                   {card.conceptText ? (
                     <ConceptThumb text={card.conceptText} />
                   ) : (
@@ -357,32 +252,30 @@ export default function KnowledgeExploreScreen() {
                       <Text numberOfLines={1} style={styles.resultTitle}>
                         {card.title}
                       </Text>
-                      <Ionicons color={GOLD_LIGHT} name="chevron-forward" size={19} />
                     </View>
                     <View style={[styles.resultTag, styles[`resultTag_${card.tone}`]]}>
                       <Text style={[styles.resultTagText, styles[`resultTagText_${card.tone}`]]}>
                         {card.label}
                       </Text>
                     </View>
-                    <Text numberOfLines={2} style={styles.resultDescription}>
+                    <Text style={styles.resultDescription}>
                       {card.description}
                     </Text>
                   </View>
-                </FluidPressable>
+                </View>
               ))}
             </View>
 
-            <FluidPressable onPress={() => router.push("/knowledge-graph")} style={styles.graphCard}>
+            {theme.graph ? <View style={styles.graphCard}>
               <View style={styles.graphHeader}>
                 <View style={styles.graphTitleRow}>
                   <Ionicons color={GOLD_LIGHT} name="git-network-outline" size={20} />
                   <Text style={styles.graphTitle}>关联图谱</Text>
                 </View>
-                <Ionicons color={GOLD_LIGHT} name="chevron-forward" size={19} />
               </View>
               <KnowledgeGraph labels={theme.graph} />
-            </FluidPressable>
-          </Animated.View>
+            </View> : null}
+          </Animated.View> : null}
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -493,6 +386,7 @@ const styles = StyleSheet.create({
     fontSize: 22,
     letterSpacing: 2,
   },
+  loadingState: { alignItems: "center", justifyContent: "center" },
   relatedButton: {
     alignItems: "center",
     flex: 1,
@@ -599,6 +493,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#000000",
     flex: 1,
   },
+  serviceNotice: { color: "#8A847A", fontSize: 11, marginBottom: 8, textAlign: "center" },
   searchAction: {
     alignItems: "center",
     height: 40,

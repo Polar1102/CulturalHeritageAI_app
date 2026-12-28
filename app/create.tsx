@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import type { ComponentProps } from "react";
@@ -21,6 +20,8 @@ import Svg, { G, Image as SvgImage, Path, Rect } from "react-native-svg";
 import { captureRef } from "react-native-view-shot";
 
 import { colors, FluidPressable } from "@/components/tiedye-ui";
+import { pickValidatedImage } from "@/utils/image-upload";
+import { getAppFrameWidth } from "@/utils/layout";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 type Tool = "brush" | "eraser";
@@ -40,7 +41,6 @@ type Layer = {
 };
 type TransformState = { scale: number; x: number; y: number };
 
-const DESIGN_RATIO = 9 / 19.5;
 const PALETTE = ["#091433", "#17469E", "#12A8BC", "#6464D9"];
 const BRUSH_SIZES = [2, 5, 9, 14, 20];
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -65,7 +65,7 @@ const touchCenter = (touches: readonly NativeTouchEvent[]) => ({
 export default function CreateScreen() {
   const router = useRouter();
   const { height, width } = useWindowDimensions();
-  const frameWidth = Math.min(width, height * DESIGN_RATIO, 430);
+  const frameWidth = getAppFrameWidth(width, height);
   const canvasWidth = Math.max(1, frameWidth - 28);
   const canvasHeight = Math.min(468, Math.max(352, height * 0.49));
   const canvasRef = useRef<View>(null);
@@ -218,13 +218,13 @@ export default function CreateScreen() {
   };
 
   const importImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      allowsEditing: false,
-      mediaTypes: ["images"],
-      quality: 1,
-    });
+    const result = await pickValidatedImage({ quality: 1 });
+    if (result.error) {
+      setNotice(result.error);
+      return;
+    }
     if (result.canceled) return;
-    setImportedImage(result.assets[0].uri);
+    setImportedImage(result.asset.uri);
     setNotice("参考图片已放入独立图层");
   };
 

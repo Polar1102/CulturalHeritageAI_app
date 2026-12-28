@@ -1,29 +1,40 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useRouter } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import type { Href } from "expo-router";
 import type { ComponentProps } from "react";
+import { useCallback } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { useAuth, type UserRole } from "@/components/auth-context";
+import { useFavorites } from "@/components/favorites-context";
+import { useFeedbackHistory } from "@/components/feedback-context";
 import {
   HeritagePressable,
   HeritageScreen,
   heritageColors,
 } from "@/components/heritage-recognition-ui";
+import { useDataQuery } from "@/hooks/use-data-query";
+import { heritageData, type PersonalWork, type RecognitionHistoryItem } from "@/services/data";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 
 const MASK_IMAGE = require("@/assets/images/heritage-home-mask.png");
 const VASE_IMAGE = require("@/assets/images/recognition-demo-vase.png");
-const AVATAR_IMAGE = require("@/assets/images/avatar-maker.png");
+const EMBROIDERY_IMAGE = require("@/assets/images/plaza-suzhou-embroidery.png");
 
-const stats = [
-  { label: "作品", value: "24" },
-  { label: "识读", value: "128" },
-  { label: "收藏", value: "56" },
-  { label: "关注", value: "7" },
-];
+const roleLabels: Record<UserRole, string> = {
+  designer: "设计师 / 研究者",
+  expert: "文化专家",
+  visitor: "游客",
+};
 
-const menuItems: {
+const roleIntros: Record<UserRole, string> = {
+  designer: "专注传统文化视觉研究与当代创作。",
+  expert: "专注中国传统文化研究与知识整理，致力于文化遗产的传承与传播。",
+  visitor: "浏览、识读与收藏文化遗产线索。",
+};
+
+const FUNCTION_ITEMS: {
   description: string;
   href: Href;
   icon: IconName;
@@ -35,186 +46,241 @@ const menuItems: {
   { label: "反馈历史", description: "查看我的反馈与建议", icon: "chatbox-ellipses-outline", href: "/feedback-history" },
 ];
 
-const recentItems = [
-  {
-    feedback: "正确",
-    feedbackColor: "#68AD79",
-    image: VASE_IMAGE,
-    title: "清代 / 景德镇窑 / 青花 / 梅瓶 / 缠枝莲纹",
-    time: "2024-05-18 16:23",
-  },
-  {
-    feedback: "部分正确",
-    feedbackColor: "#D6AA5B",
-    image: MASK_IMAGE,
-    title: "京剧脸谱 / 关羽 / 红净",
-    time: "2024-05-17 11:04",
-  },
+const EXPERT_ITEMS: {
+  description: string;
+  icon: IconName;
+  label: string;
+  mode: string;
+}[] = [
+  { label: "新增知识条目", description: "补充纹样寓意、工艺技法、文化概念", icon: "add-circle-outline", mode: "create" },
+  { label: "修改已有条目", description: "修订知识卡片中的描述与关联", icon: "create-outline", mode: "edit" },
+  { label: "审核状态", description: "查看已提交条目的审核进度", icon: "time-outline", mode: "review" },
 ];
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const auth = useAuth();
+  const { favoriteIds } = useFavorites();
+  const { records } = useFeedbackHistory();
+  const loadWorks = useCallback(() => heritageData.getMyWorks(), []);
+  const loadHistory = useCallback(() => heritageData.getRecognitionHistory(), []);
+  const { data: works } = useDataQuery(loadWorks, [] as PersonalWork[]);
+  const { data: recognitionHistory } = useDataQuery(loadHistory, [] as RecognitionHistoryItem[]);
 
-  const goBack = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  };
+  if (auth.isReady && !auth.isAuthenticated) {
+    return <Redirect href="/login" />;
+  }
+
+  const roleLabel = roleLabels[auth.role];
+  const profileName = auth.displayName || (auth.role === "expert" ? "文遗知深" : "文化访客");
+  const workCount = works.length;
+  const readCount = recognitionHistory.length;
+  const favoriteCount = favoriteIds.length;
+  const feedbackCount = records.length;
+
+  const stats = [
+    { href: "/my-works" as Href, icon: "reader-outline" as IconName, label: "我的作品", value: workCount },
+    { href: "/recognition-history" as Href, icon: "scan-outline" as IconName, label: "识读记录", value: readCount },
+    { href: "/favorites" as Href, icon: "star-outline" as IconName, label: "收藏内容", value: favoriteCount },
+    { href: "/feedback-history" as Href, icon: "chatbox-outline" as IconName, label: "反馈记录", value: feedbackCount },
+  ];
 
   return (
-    <HeritageScreen>
+    <HeritageScreen includeBottomInset={false}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          <Image source={VASE_IMAGE} style={styles.vaseBackdrop} />
           <Image source={MASK_IMAGE} style={styles.maskBackdrop} />
           <View style={styles.heroShade} />
 
           <View style={styles.header}>
-            <HeritagePressable onPress={goBack} style={styles.headerButton}>
-              <Ionicons color="#FFFFFF" name="chevron-back" size={27} />
-            </HeritagePressable>
-            <HeritagePressable style={styles.headerButton}>
-              <Ionicons color="#FFFFFF" name="settings-outline" size={25} />
+            <View>
+              <Text style={styles.kicker}>个人中心</Text>
+              <Text style={styles.kickerEn}>PERSONAL CENTER</Text>
+            </View>
+            <HeritagePressable onPress={() => router.push("/profile-settings" as Href)} style={styles.settingsButton}>
+              <Ionicons color="#F5EFE4" name="settings-outline" size={24} />
             </HeritagePressable>
           </View>
 
           <View style={styles.identityRow}>
-            <View style={styles.avatarWrap}>
-              <Image source={AVATAR_IMAGE} style={styles.avatar} />
-              <View style={styles.avatarBadge}>
-                <Ionicons color="#17130C" name="ribbon-outline" size={15} />
-              </View>
+            <View style={styles.avatarFrame}>
+              <Image source={auth.role === "expert" ? VASE_IMAGE : require("@/assets/images/avatar-maker.png")} style={styles.avatar} />
             </View>
             <View style={styles.identityCopy}>
-              <Text style={styles.name}>墨染戏韵</Text>
-              <View style={styles.roleBadge}>
-                <Text style={styles.roleText}>设计师 / 研究者</Text>
+              <View style={styles.nameRow}>
+                <Text numberOfLines={1} style={styles.name}>{profileName}</Text>
+                <View style={[styles.roleBadge, auth.role === "expert" && styles.expertBadge]}>
+                  <Ionicons color={heritageColors.goldLight} name={auth.role === "expert" ? "ribbon-outline" : "leaf-outline"} size={12} />
+                  <Text style={styles.roleText}>{roleLabel}</Text>
+                </View>
               </View>
-              <Text style={styles.bio}>以传统之美，探索文化遗产的当代意义。</Text>
+              <Text numberOfLines={2} style={styles.bio}>{auth.bio || roleIntros[auth.role]}</Text>
             </View>
+            <Ionicons color="#DED6C8" name="chevron-forward" size={22} />
           </View>
         </View>
 
-        <View style={styles.statsRow}>
+        <View style={styles.statsCard}>
           {stats.map((stat, index) => (
-            <View key={stat.label} style={styles.statBlock}>
+            <HeritagePressable
+              key={stat.label}
+              onPress={() => router.push(stat.href)}
+              style={styles.statItem}
+            >
+              <Ionicons color={heritageColors.goldLight} name={stat.icon} size={20} />
               <Text style={styles.statValue}>{stat.value}</Text>
               <Text style={styles.statLabel}>{stat.label}</Text>
               {index < stats.length - 1 ? <View style={styles.statDivider} /> : null}
-            </View>
+            </HeritagePressable>
           ))}
         </View>
 
+        {auth.isExpert ? (
+          <View style={styles.expertPanel}>
+            <View style={styles.panelHead}>
+              <View style={styles.panelTitleRow}>
+                <Ionicons color={heritageColors.goldLight} name="book-outline" size={20} />
+                <View>
+                  <Text style={styles.panelTitle}>知识条目维护</Text>
+                  <Text style={styles.panelSubtitle}>提交或修改文化知识，审核通过后生效</Text>
+                </View>
+              </View>
+              <View style={styles.expertOnlyBadge}>
+                <Ionicons color={heritageColors.goldLight} name="ribbon-outline" size={12} />
+                <Text style={styles.expertOnlyText}>专家权限</Text>
+              </View>
+            </View>
+            <View style={styles.expertList}>
+              {EXPERT_ITEMS.map((item, index) => (
+                <HeritagePressable
+                  key={item.label}
+                  onPress={() => router.push({ pathname: "/knowledge-entry-editor", params: { mode: item.mode } })}
+                  style={styles.expertRow}
+                >
+                  <View style={styles.expertIcon}>
+                    <Ionicons color={heritageColors.goldLight} name={item.icon} size={25} />
+                  </View>
+                  <View style={styles.expertCopy}>
+                    <Text style={styles.expertTitle}>{item.label}</Text>
+                    <Text numberOfLines={1} style={styles.expertDescription}>{item.description}</Text>
+                  </View>
+                  <Ionicons color="#DDD3C5" name="chevron-forward" size={20} />
+                  {index < EXPERT_ITEMS.length - 1 ? <View style={styles.expertDivider} /> : null}
+                </HeritagePressable>
+              ))}
+            </View>
+            <Text style={styles.reviewHint}>提交内容需管理员审核后生效</Text>
+          </View>
+        ) : null}
+
         <View style={styles.menuCard}>
-          {menuItems.map((item, index) => (
-            <HeritagePressable
-              key={item.label}
-              onPress={() => router.push(item.href)}
-              style={styles.menuItem}
-            >
+          {FUNCTION_ITEMS.map((item, index) => (
+            <HeritagePressable key={item.label} onPress={() => router.push(item.href)} style={styles.menuRow}>
               <View style={styles.menuIcon}>
-                <Ionicons color={heritageColors.gold} name={item.icon} size={27} />
+                <Ionicons color={heritageColors.goldLight} name={item.icon} size={24} />
               </View>
               <View style={styles.menuCopy}>
                 <Text style={styles.menuTitle}>{item.label}</Text>
-                <Text style={styles.menuDescription}>{item.description}</Text>
+                <Text numberOfLines={1} style={styles.menuDescription}>{item.description}</Text>
               </View>
-              <Ionicons color="#C7C0B5" name="chevron-forward" size={20} />
-              {index < menuItems.length - 1 ? <View style={styles.menuDivider} /> : null}
+              <Ionicons color="#D4CDC0" name="chevron-forward" size={20} />
+              {index < FUNCTION_ITEMS.length - 1 ? <View style={styles.menuDivider} /> : null}
             </HeritagePressable>
           ))}
+          <Image source={VASE_IMAGE} style={styles.menuWatermarkVase} />
+          <Image source={EMBROIDERY_IMAGE} style={styles.menuWatermarkEmbroidery} />
+          <Image source={MASK_IMAGE} style={styles.menuWatermarkMask} />
         </View>
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>最近识读</Text>
-          <HeritagePressable
-            onPress={() => router.push("/recognition-history")}
-            style={styles.allRecordsButton}
-          >
-            <Text style={styles.allRecordsText}>全部记录</Text>
-            <Ionicons color="#817B72" name="chevron-forward" size={17} />
+          <HeritagePressable onPress={() => router.push("/recognition-history")} style={styles.allButton}>
+            <Text style={styles.allText}>全部记录</Text>
+            <Ionicons color="#8A8378" name="chevron-forward" size={17} />
           </HeritagePressable>
         </View>
 
         <View style={styles.recentList}>
-          {recentItems.map((item, index) => (
-            <HeritagePressable
-              key={item.title}
-              onPress={() => router.push("/recognition-result")}
-              style={styles.recentCard}
-            >
-              <Image
-                resizeMode="cover"
-                source={item.image}
-                style={[styles.recentImage, index === 1 && styles.recentMaskImage]}
-              />
+          {recognitionHistory.slice(0, 2).map((item) => (
+            <HeritagePressable key={item.id} onPress={() => router.push({ pathname: "/recognition-result", params: { sessionId: item.id } })} style={styles.recentCard}>
+              <Image resizeMode={item.category === "ceramic" ? "contain" : "cover"} source={item.image} style={styles.recentImage} />
               <View style={styles.recentCopy}>
-                <Text numberOfLines={2} style={styles.recentTitle}>{item.title}</Text>
+                <Text numberOfLines={2} style={styles.recentTitle}>{item.result}</Text>
                 <View style={styles.timeRow}>
-                  <Ionicons color="#777169" name="time-outline" size={16} />
-                  <Text style={styles.timeText}>{item.time}</Text>
-                </View>
-                <View style={[styles.feedbackBadge, { borderColor: item.feedbackColor }]}> 
-                  <Text style={[styles.feedbackText, { color: item.feedbackColor }]}>反馈：{item.feedback}</Text>
-                  <Ionicons color={item.feedbackColor} name="checkmark-circle-outline" size={17} />
+                  <Ionicons color="#827C72" name="time-outline" size={15} />
+                  <Text style={styles.timeText}>{item.date}</Text>
                 </View>
               </View>
-              <Ionicons color="#C8C1B6" name="chevron-forward" size={20} />
+              <Ionicons color="#D4CDC0" name="chevron-forward" size={20} />
             </HeritagePressable>
           ))}
         </View>
 
-        <View style={styles.footer}>
-          <Ionicons color="#4E4A44" name="flower-outline" size={19} />
-          <Text style={styles.footerText}>让文化遗产 · 被看见 · 被理解 · 被传承</Text>
-        </View>
+        <Text style={styles.footer}>让文化遗产 · 被看见 · 被理解 · 被传承</Text>
       </ScrollView>
     </HeritageScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  allRecordsButton: { alignItems: "center", flexDirection: "row", gap: 3, paddingVertical: 8 },
-  allRecordsText: { color: "#817B72", fontSize: 12 },
-  avatar: { borderRadius: 45, height: 90, width: 90 },
-  avatarBadge: { alignItems: "center", backgroundColor: heritageColors.goldLight, borderColor: "#17130C", borderRadius: 16, borderWidth: 2, bottom: 1, height: 31, justifyContent: "center", position: "absolute", right: -4, width: 31 },
-  avatarWrap: { borderColor: heritageColors.goldLight, borderRadius: 49, borderWidth: 1.5, padding: 3, position: "relative" },
-  bio: { color: "#8C867E", fontSize: 12, lineHeight: 20, marginTop: 13 },
-  content: { paddingBottom: 28 },
-  feedbackBadge: { alignItems: "center", alignSelf: "flex-start", borderRadius: 12, borderWidth: 1, flexDirection: "row", gap: 5, marginTop: 10, paddingHorizontal: 8, paddingVertical: 4 },
-  feedbackText: { fontSize: 10 },
-  footer: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "center", marginTop: 28 },
-  footerText: { color: "#4E4A44", fontSize: 10, letterSpacing: 1 },
-  header: { flexDirection: "row", justifyContent: "space-between", left: 16, position: "absolute", right: 16, top: 12 },
-  headerButton: { alignItems: "center", backgroundColor: "rgba(0,0,0,0.24)", borderRadius: 22, height: 44, justifyContent: "center", width: 44 },
-  hero: { height: 350, overflow: "hidden", position: "relative" },
-  heroShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.24)", pointerEvents: "none" },
+  allButton: { alignItems: "center", flexDirection: "row", gap: 2, paddingVertical: 8 },
+  allText: { color: "#8A8378", fontSize: 12 },
+  avatar: { borderRadius: 46, height: 92, width: 92 },
+  avatarFrame: { borderColor: heritageColors.goldLight, borderRadius: 52, borderWidth: 1.4, padding: 4 },
+  bio: { color: "#B5AEA3", fontSize: 13, lineHeight: 20, marginTop: 7 },
+  content: { paddingBottom: 128 },
+  expertBadge: { backgroundColor: "rgba(53,38,16,0.82)" },
+  expertCopy: { flex: 1 },
+  expertDescription: { color: "#9C9488", fontSize: 12, marginTop: 4 },
+  expertDivider: { backgroundColor: "rgba(255,255,255,0.09)", bottom: 0, height: 1, left: 70, position: "absolute", right: 0 },
+  expertIcon: { alignItems: "center", backgroundColor: "rgba(214,170,91,0.11)", borderRadius: 25, height: 50, justifyContent: "center", width: 50 },
+  expertList: { borderColor: "rgba(214,170,91,0.22)", borderRadius: 13, borderWidth: 1, marginTop: 18, overflow: "hidden" },
+  expertOnlyBadge: { alignItems: "center", borderColor: "rgba(214,170,91,0.46)", borderRadius: 13, borderWidth: 1, flexDirection: "row", gap: 4, paddingHorizontal: 8, paddingVertical: 5 },
+  expertOnlyText: { color: heritageColors.goldLight, fontSize: 11 },
+  expertPanel: { backgroundColor: "rgba(17,16,14,0.92)", borderColor: heritageColors.gold, borderRadius: 18, borderWidth: 1.3, marginHorizontal: 20, marginTop: 16, padding: 18 },
+  expertRow: { alignItems: "center", flexDirection: "row", gap: 14, minHeight: 76, paddingHorizontal: 14, position: "relative" },
+  expertTitle: { color: "#F2ECE1", fontFamily: "serif", fontSize: 17 },
+  footer: { color: "#5B554E", fontSize: 11, letterSpacing: 1, marginTop: 22, textAlign: "center" },
+  header: { alignItems: "flex-start", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 16 },
+  hero: { height: 268, overflow: "hidden", position: "relative" },
+  heroShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.36)" },
   identityCopy: { flex: 1 },
-  identityRow: { alignItems: "center", bottom: 22, flexDirection: "row", gap: 18, left: 24, position: "absolute", right: 22 },
-  maskBackdrop: { height: 300, opacity: 0.72, position: "absolute", right: -132, top: 0, transform: [{ scaleX: -1 }], width: 533 },
-  menuCard: { backgroundColor: "#10100F", borderColor: "#403B34", borderRadius: 18, borderWidth: 1, marginHorizontal: 20, marginTop: 24, overflow: "hidden", paddingHorizontal: 18 },
+  identityRow: { alignItems: "center", bottom: 20, flexDirection: "row", gap: 15, left: 22, position: "absolute", right: 20 },
+  kicker: { color: "#F4EBDD", fontFamily: "serif", fontSize: 24, letterSpacing: 2 },
+  kickerEn: { color: "#7B684B", fontSize: 10, letterSpacing: 2, marginTop: 3 },
+  maskBackdrop: { height: 296, opacity: 0.58, position: "absolute", right: -120, top: -16, transform: [{ scaleX: -1 }], width: 474 },
+  menuCard: { backgroundColor: "rgba(17,16,14,0.94)", borderColor: "#4A4337", borderRadius: 18, borderWidth: 1, marginHorizontal: 20, marginTop: 18, overflow: "hidden", paddingHorizontal: 14, position: "relative" },
   menuCopy: { flex: 1 },
-  menuDescription: { color: "#77726B", fontSize: 11, marginTop: 5 },
-  menuDivider: { backgroundColor: "#2D2A26", bottom: 0, height: 1, left: 0, position: "absolute", right: 0 },
-  menuIcon: { alignItems: "center", height: 44, justifyContent: "center", width: 44 },
-  menuItem: { alignItems: "center", flexDirection: "row", gap: 14, minHeight: 82, position: "relative" },
-  menuTitle: { color: heritageColors.goldLight, fontFamily: "serif", fontSize: 17, letterSpacing: 1 },
-  name: { color: heritageColors.text, fontFamily: "serif", fontSize: 27, letterSpacing: 2 },
-  recentCard: { alignItems: "center", backgroundColor: "#10100F", borderColor: "#39362F", borderRadius: 17, borderWidth: 1, flexDirection: "row", minHeight: 118, overflow: "hidden", paddingRight: 14 },
-  recentCopy: { flex: 1, paddingHorizontal: 13, paddingVertical: 12 },
-  recentImage: { height: 118, width: 128 },
+  menuDescription: { color: "#8A8378", fontSize: 12, marginTop: 5 },
+  menuDivider: { backgroundColor: "rgba(255,255,255,0.09)", bottom: 0, height: 1, left: 54, position: "absolute", right: 0 },
+  menuIcon: { alignItems: "center", backgroundColor: "rgba(214,170,91,0.11)", borderRadius: 22, height: 44, justifyContent: "center", width: 44 },
+  menuRow: { alignItems: "center", flexDirection: "row", gap: 14, minHeight: 80, position: "relative" },
+  menuTitle: { color: heritageColors.goldLight, fontFamily: "serif", fontSize: 18 },
+  menuWatermarkEmbroidery: { height: 76, opacity: 0.14, position: "absolute", right: -6, top: 145, width: 110 },
+  menuWatermarkMask: { height: 96, opacity: 0.15, position: "absolute", bottom: -10, right: -14, transform: [{ scaleX: -1 }], width: 146 },
+  menuWatermarkVase: { height: 92, opacity: 0.14, position: "absolute", right: -4, top: 12, width: 82 },
+  name: { color: "#F5EFE4", flexShrink: 1, fontFamily: "serif", fontSize: 24, letterSpacing: 1 },
+  nameRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 9 },
+  panelHead: { alignItems: "flex-start", flexDirection: "row", justifyContent: "space-between", gap: 12 },
+  panelSubtitle: { color: "#9C9488", fontSize: 12, marginTop: 5 },
+  panelTitle: { color: "#F5EFE4", fontFamily: "serif", fontSize: 19 },
+  panelTitleRow: { alignItems: "flex-start", flex: 1, flexDirection: "row", gap: 10 },
+  recentCard: { alignItems: "center", backgroundColor: "rgba(15,15,14,0.95)", borderColor: "#40392F", borderRadius: 16, borderWidth: 1, flexDirection: "row", height: 96, overflow: "hidden", paddingRight: 12 },
+  recentCopy: { flex: 1, paddingHorizontal: 12 },
+  recentImage: { backgroundColor: "#070707", height: "100%", width: 116 },
   recentList: { gap: 10, marginHorizontal: 20 },
-  recentMaskImage: { transform: [{ scaleX: -1 }] },
-  recentTitle: { color: "#DED3C1", fontFamily: "serif", fontSize: 14, lineHeight: 21 },
-  roleBadge: { alignSelf: "flex-start", borderColor: "#856738", borderRadius: 9, borderWidth: 1, marginTop: 9, paddingHorizontal: 10, paddingVertical: 5 },
-  roleText: { color: heritageColors.goldLight, fontSize: 11, letterSpacing: 1 },
-  sectionHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginHorizontal: 22, marginTop: 24 },
-  sectionTitle: { color: heritageColors.goldLight, fontFamily: "serif", fontSize: 18, letterSpacing: 2 },
-  statBlock: { alignItems: "center", flex: 1, position: "relative" },
-  statDivider: { backgroundColor: "#3A352E", height: 32, position: "absolute", right: 0, top: 5, width: 1 },
-  statLabel: { color: "#817B73", fontSize: 11, marginTop: 4 },
-  statsRow: { flexDirection: "row", paddingHorizontal: 22, paddingTop: 16 },
-  statValue: { color: heritageColors.goldLight, fontFamily: "serif", fontSize: 22 },
-  timeRow: { alignItems: "center", flexDirection: "row", gap: 5, marginTop: 7 },
-  timeText: { color: "#777169", fontSize: 11 },
-  vaseBackdrop: { height: 245, left: -54, opacity: 0.2, position: "absolute", top: -14, width: 180 },
+  recentTitle: { color: "#E8DECC", fontFamily: "serif", fontSize: 14, lineHeight: 20 },
+  reviewHint: { color: "#8C8477", fontSize: 11, marginTop: 13, textAlign: "center" },
+  roleBadge: { alignItems: "center", borderColor: "#856738", borderRadius: 14, borderWidth: 1, flexDirection: "row", gap: 4, paddingHorizontal: 9, paddingVertical: 5 },
+  roleText: { color: heritageColors.goldLight, fontSize: 12 },
+  sectionHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginHorizontal: 22, marginTop: 22 },
+  sectionTitle: { color: heritageColors.goldLight, fontFamily: "serif", fontSize: 18, letterSpacing: 1 },
+  settingsButton: { alignItems: "center", height: 42, justifyContent: "center", width: 42 },
+  statDivider: { backgroundColor: "#3C362C", height: 54, position: "absolute", right: 0, top: 12, width: 1 },
+  statItem: { alignItems: "center", flex: 1, justifyContent: "center", minHeight: 82, position: "relative" },
+  statLabel: { color: "#AAA195", fontSize: 11, marginTop: 5 },
+  statsCard: { backgroundColor: "rgba(17,16,14,0.94)", borderColor: "#4A4337", borderRadius: 14, borderWidth: 1, flexDirection: "row", marginHorizontal: 20, marginTop: -6, overflow: "hidden" },
+  statValue: { color: heritageColors.goldLight, fontFamily: "serif", fontSize: 21, marginTop: 5 },
+  timeRow: { alignItems: "center", flexDirection: "row", gap: 5, marginTop: 8 },
+  timeText: { color: "#827C72", fontSize: 11 },
 });

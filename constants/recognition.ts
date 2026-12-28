@@ -1,4 +1,6 @@
-export type RecognitionCategory = "auto" | "ceramic" | "embroidery" | "face";
+import type { RecognitionCategory } from "@/types";
+
+export type { RecognitionCategory } from "@/types";
 
 export const RECOGNITION_CATEGORIES: { id: RecognitionCategory; label: string }[] = [
   { id: "auto", label: "自动" },

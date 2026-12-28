@@ -1,17 +1,18 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { BottomTabBarButtonProps } from "@react-navigation/bottom-tabs";
 import { Tabs } from "expo-router";
+import { BlurView } from "expo-blur";
 import type { ComponentProps } from "react";
 import { useEffect, useRef } from "react";
 import {
   Animated,
-  Platform,
   Pressable,
   type PressableProps,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 type NavigationTab = "index" | "plaza" | "recognition";
@@ -71,16 +72,14 @@ function TabBarButton({
     <Pressable
       {...rest}
       accessibilityState={accessibilityState}
-      android_ripple={{ borderless: true, color: "rgba(213,166,83,0.14)" }}
       onLongPress={onLongPress}
       onPress={onPress as PressableProps["onPress"]}
       onPressIn={() => animatePress(primary ? 0.88 : 0.91)}
       onPressOut={() => animatePress(1)}
-      style={({ pressed }) => [
+      style={[
         style,
         styles.tabButton,
         primary && styles.primaryTabButton,
-        pressed && !primary && styles.tabButtonPressed,
       ]}
     >
       <Animated.View
@@ -88,68 +87,24 @@ function TabBarButton({
           styles.tabButtonContent,
           primary && styles.primaryTabContent,
           {
-            opacity: focusProgress.interpolate({
+            opacity: primary ? 1 : focusProgress.interpolate({
               inputRange: [0, 1],
               outputRange: [0.76, 1],
             }),
             transform: [
-              {
-                translateY: focusProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, primary ? -3 : -2],
-                }),
-              },
               { scale: pressScale },
             ],
           },
         ]}
       >
-        {primary ? (
-          <Animated.View
-            style={[
-              styles.primaryHalo,
-              {
-                opacity: focusProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.2, 0.72],
-                }),
-                transform: [
-                  {
-                    scale: focusProgress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.86, 1.08],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          />
-        ) : null}
         {children}
-        {!primary ? (
-          <Animated.View
-            style={[
-              styles.activeIndicator,
-              {
-                opacity: focusProgress,
-                transform: [
-                  {
-                    scaleX: focusProgress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.2, 1],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          />
-        ) : null}
       </Animated.View>
     </Pressable>
   );
 }
 
 export default function TabLayout() {
+  const { bottom } = useSafeAreaInsets();
   return (
     <Tabs
       screenOptions={({ route }) => {
@@ -161,6 +116,7 @@ export default function TabLayout() {
           headerShown: false,
           tabBarActiveTintColor: GOLD_LIGHT,
           tabBarInactiveTintColor: INACTIVE,
+          tabBarAccessibilityLabel: TAB_LABELS[routeName],
           tabBarButton: (props) => <TabBarButton {...props} primary={isPrimary} />,
           tabBarHideOnKeyboard: true,
           tabBarIcon: ({ color, focused }) => {
@@ -183,10 +139,15 @@ export default function TabLayout() {
               />
             );
           },
-          tabBarItemStyle: [styles.tabBarItem, isPrimary && styles.primaryTabItem],
+          tabBarItemStyle: styles.tabBarItem,
           tabBarLabel: isPrimary ? () => null : undefined,
           tabBarLabelStyle: styles.tabBarLabel,
-          tabBarStyle: styles.tabBar,
+          tabBarBackground: () => (
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.barGlass]}>
+              <BlurView tint="dark" intensity={48} style={StyleSheet.absoluteFill} />
+            </View>
+          ),
+          tabBarStyle: [styles.tabBar, { bottom: Math.max(10, bottom + 6) }],
           title: TAB_LABELS[routeName] ?? route.name,
         };
       }}
@@ -200,49 +161,27 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
-  activeIndicator: {
-    backgroundColor: GOLD,
-    borderRadius: 999,
-    bottom: 1,
-    height: 2,
-    position: "absolute",
-    shadowColor: GOLD,
-    shadowOpacity: 0.8,
-    shadowRadius: 5,
-    width: 18,
-  },
-  primaryHalo: {
-    backgroundColor: "rgba(213,166,83,0.18)",
-    borderColor: "rgba(213,166,83,0.36)",
-    borderRadius: 39,
-    borderWidth: 1,
-    height: 78,
-    position: "absolute",
-    width: 78,
-  },
+  barGlass: { backgroundColor: "rgba(17,16,14,0.76)", borderRadius: 38, overflow: "hidden" },
   primaryTabButton: {
     overflow: "visible",
   },
   primaryTabContent: {
-    minHeight: 76,
-    minWidth: 82,
-  },
-  primaryTabItem: {
-    marginTop: -27,
+    minHeight: 56,
+    minWidth: 56,
   },
   recognitionButton: {
     alignItems: "center",
-    backgroundColor: "#111215",
+    backgroundColor: "#242017",
     borderColor: "rgba(213,166,83,0.68)",
-    borderRadius: 34,
+    borderRadius: 28,
     borderWidth: 1.5,
-    height: 68,
+    height: 56,
     justifyContent: "center",
     shadowColor: GOLD,
     shadowOffset: { height: 7, width: 0 },
     shadowOpacity: 0.23,
     shadowRadius: 13,
-    width: 68,
+    width: 56,
   },
   recognitionButtonFocused: {
     backgroundColor: "#1A1711",
@@ -261,21 +200,19 @@ const styles = StyleSheet.create({
     color: GOLD_LIGHT,
   },
   tabBar: {
-    backgroundColor: "#08090B",
-    borderTopColor: "rgba(255,255,255,0.08)",
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderTopWidth: 1,
-    bottom: 0,
+    backgroundColor: "transparent",
+    borderColor: "rgba(235,203,138,0.27)",
+    borderRadius: 38,
+    borderWidth: 1,
     elevation: 28,
-    height: Platform.OS === "ios" ? 94 : 82,
-    left: 0,
+    left: 26,
     overflow: "visible",
-    paddingBottom: Platform.OS === "ios" ? 18 : 10,
-    paddingHorizontal: 27,
-    paddingTop: 10,
+    height: 66,
+    paddingHorizontal: 8,
+    paddingTop: 4,
+    paddingBottom: 4,
     position: "absolute",
-    right: 0,
+    right: 26,
     shadowColor: "#000000",
     shadowOffset: { height: -8, width: 0 },
     shadowOpacity: 0.32,
@@ -283,7 +220,7 @@ const styles = StyleSheet.create({
   },
   tabBarItem: {
     borderRadius: 22,
-    height: 60,
+    height: 56,
   },
   tabBarLabel: {
     fontSize: 11,
@@ -301,10 +238,7 @@ const styles = StyleSheet.create({
   tabButtonContent: {
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 56,
-    minWidth: 56,
-  },
-  tabButtonPressed: {
-    backgroundColor: "rgba(213,166,83,0.08)",
+    minHeight: 51,
+    minWidth: 70,
   },
 });

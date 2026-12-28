@@ -1,16 +1,19 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import * as ImagePicker from "expo-image-picker";
 import { CameraView, useCameraPermissions, type CameraType, type FlashMode } from "expo-camera";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import {
+  HeritageHeader,
   HeritagePressable,
   HeritageScreen,
   heritageColors,
 } from "@/components/heritage-recognition-ui";
+import { RecognitionFlowSteps } from "@/components/recognition-flow";
+import { mobileTheme as ui } from "@/constants/mobile-theme";
 import { normalizeRecognitionCategory } from "@/constants/recognition";
+import { pickRecognitionImage } from "@/utils/image-upload";
 
 export default function RecognitionCameraScreen() {
   const router = useRouter();
@@ -23,6 +26,7 @@ export default function RecognitionCameraScreen() {
   const [flash, setFlash] = useState<FlashMode>("off");
   const [ready, setReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     if (
@@ -43,27 +47,29 @@ export default function RecognitionCameraScreen() {
   const takePhoto = async () => {
     if (!ready || capturing || !cameraRef.current) return;
     setCapturing(true);
+    setNotice("");
     try {
       const photo = await cameraRef.current.takePictureAsync({ quality: 0.92 });
       if (photo?.uri) openConfirm(photo.uri);
+      else setNotice("没有拍到照片，请重试。");
+    } catch {
+      setNotice("拍照失败，请重试或从相册选择。");
     } finally {
       setCapturing(false);
     }
   };
 
   const chooseFromLibrary = async () => {
-    const access = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!access.granted) return;
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 1,
-    });
-    if (!result.canceled) openConfirm(result.assets[0].uri);
+    const result = await pickRecognitionImage();
+    if (result.error) setNotice(result.error);
+    if (!result.canceled) openConfirm(result.asset.uri);
   };
 
   if (!permission?.granted) {
     return (
-      <HeritageScreen>
+      <HeritageScreen usePhoneWidth>
+        <HeritageHeader title="拍摄照片" onBack={() => router.back()} />
+        <RecognitionFlowSteps current={0} />
         <View style={styles.permissionScreen}>
           <Ionicons color={heritageColors.gold} name="camera-outline" size={48} />
           <Text style={styles.permissionTitle}>需要相机权限</Text>
@@ -71,46 +77,36 @@ export default function RecognitionCameraScreen() {
           <HeritagePressable onPress={requestPermission} style={styles.permissionButton}>
             <Text style={styles.permissionButtonText}>开启相机</Text>
           </HeritagePressable>
-          <HeritagePressable onPress={() => router.back()} style={styles.cancelButton}>
-            <Text style={styles.cancelText}>返回</Text>
+          <HeritagePressable onPress={chooseFromLibrary} style={styles.cancelButton}>
+            <Text style={styles.cancelText}>从相册选择</Text>
           </HeritagePressable>
+          {notice ? <Text style={styles.permissionText}>{notice}</Text> : null}
         </View>
       </HeritageScreen>
     );
   }
 
   return (
-    <HeritageScreen>
+    <HeritageScreen usePhoneWidth>
+      <HeritageHeader title="拍摄照片" onBack={() => router.back()} right={
+        <HeritagePressable accessibilityLabel="闪光灯" accessibilityState={{ selected: flash === "on" }}
+          onPress={() => setFlash((value) => value === "off" ? "on" : "off")} style={styles.roundControl}>
+          <Ionicons color={flash === "on" ? ui.color.accent : ui.color.text}
+            name={flash === "on" ? "flash" : "flash-off-outline"} size={22} />
+        </HeritagePressable>
+      } />
+      <RecognitionFlowSteps current={0} />
       <View style={styles.cameraPage}>
         <CameraView
+          key={facing}
           facing={facing}
           flash={flash}
           onCameraReady={() => setReady(true)}
+          onMountError={() => { setReady(false); setNotice("相机无法启动，请从相册选择。"); }}
           ref={cameraRef}
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.cameraShade} />
-
-        <View style={styles.cameraHeader}>
-          <HeritagePressable onPress={() => router.back()} style={styles.roundControl}>
-            <Ionicons color="#FFFFFF" name="chevron-back" size={27} />
-          </HeritagePressable>
-          <View style={styles.headerActions}>
-            <HeritagePressable
-              onPress={() => setFlash((value) => (value === "off" ? "on" : "off"))}
-              style={styles.roundControl}
-            >
-              <Ionicons
-                color={flash === "on" ? heritageColors.goldLight : "#FFFFFF"}
-                name={flash === "on" ? "flash" : "flash-off-outline"}
-                size={24}
-              />
-            </HeritagePressable>
-            <HeritagePressable onPress={chooseFromLibrary} style={styles.roundControl}>
-              <Ionicons color="#FFFFFF" name="images-outline" size={24} />
-            </HeritagePressable>
-          </View>
-        </View>
 
         <View style={styles.guideFrame}>
           <View style={[styles.corner, styles.cornerTopLeft]} />
@@ -125,13 +121,15 @@ export default function RecognitionCameraScreen() {
             <Text style={styles.guideLabelText}>请让文物主体保持完整</Text>
           </View>
         </View>
-
+      </View>
+      {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
         <View style={styles.cameraFooter}>
           <HeritagePressable onPress={chooseFromLibrary} style={styles.footerAction}>
             <Ionicons color="#FFFFFF" name="image-outline" size={24} />
             <Text style={styles.footerLabel}>相册</Text>
           </HeritagePressable>
           <HeritagePressable
+            accessibilityLabel="拍照"
             disabled={!ready || capturing}
             onPress={takePhoto}
             style={[styles.shutterOuter, (!ready || capturing) && styles.shutterDisabled]}
@@ -139,14 +137,16 @@ export default function RecognitionCameraScreen() {
             <View style={styles.shutterInner} />
           </HeritagePressable>
           <HeritagePressable
-            onPress={() => setFacing((value) => (value === "back" ? "front" : "back"))}
+            onPress={() => {
+              setReady(false);
+              setFacing((value) => value === "back" ? "front" : "back");
+            }}
             style={styles.footerAction}
           >
             <Ionicons color="#FFFFFF" name="camera-reverse-outline" size={25} />
             <Text style={styles.footerLabel}>翻转</Text>
           </HeritagePressable>
         </View>
-      </View>
     </HeritageScreen>
   );
 }
@@ -154,23 +154,11 @@ export default function RecognitionCameraScreen() {
 const styles = StyleSheet.create({
   cameraFooter: {
     alignItems: "center",
-    bottom: 30,
     flexDirection: "row",
     justifyContent: "space-around",
-    left: 24,
-    position: "absolute",
-    right: 24,
+    paddingVertical: 8,
   },
-  cameraHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    left: 18,
-    position: "absolute",
-    right: 18,
-    top: 16,
-  },
-  cameraPage: { backgroundColor: "#000000", flex: 1, overflow: "hidden" },
+  cameraPage: { backgroundColor: "#000000", flex: 1, overflow: "hidden", marginHorizontal: ui.space.gutter, borderRadius: ui.radius.card },
   cameraShade: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.1)",
@@ -183,7 +171,7 @@ const styles = StyleSheet.create({
   cornerBottomRight: { borderBottomWidth: 2, borderRightWidth: 2, bottom: 0, right: 0 },
   cornerTopLeft: { borderLeftWidth: 2, borderTopWidth: 2, left: 0, top: 0 },
   cornerTopRight: { borderRightWidth: 2, borderTopWidth: 2, right: 0, top: 0 },
-  footerAction: { alignItems: "center", gap: 7, width: 70 },
+  footerAction: { alignItems: "center", justifyContent: "center", minHeight: ui.size.touch, gap: 5, width: 64 },
   footerLabel: { color: heritageColors.goldLight, fontSize: 12 },
   gridHorizontalBottom: { backgroundColor: "rgba(255,255,255,0.12)", bottom: "33%", height: 1, left: 0, position: "absolute", right: 0 },
   gridHorizontalTop: { backgroundColor: "rgba(255,255,255,0.12)", height: 1, left: 0, position: "absolute", right: 0, top: "33%" },
@@ -193,12 +181,12 @@ const styles = StyleSheet.create({
     borderColor: "rgba(240,209,142,0.32)",
     borderRadius: 22,
     borderWidth: 1,
-    bottom: 160,
+    bottom: "12%",
     left: 24,
     position: "absolute",
     pointerEvents: "none",
     right: 24,
-    top: 130,
+    top: "12%",
   },
   guideLabel: {
     alignSelf: "center",
@@ -210,7 +198,16 @@ const styles = StyleSheet.create({
     top: "48%",
   },
   guideLabelText: { color: "#EEEAE3", fontSize: 14 },
-  headerActions: { flexDirection: "row", gap: 10 },
+  notice: {
+    alignSelf: "center",
+    backgroundColor: "rgba(10,10,10,0.82)",
+    borderRadius: 12,
+    color: heritageColors.goldLight,
+    fontSize: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    textAlign: "center",
+  },
   permissionButton: {
     alignItems: "center",
     backgroundColor: heritageColors.goldLight,
@@ -233,14 +230,14 @@ const styles = StyleSheet.create({
     width: 44,
   },
   shutterDisabled: { opacity: 0.5 },
-  shutterInner: { backgroundColor: "#F4F1EA", borderRadius: 30, height: 60, width: 60 },
+  shutterInner: { backgroundColor: "#F4F1EA", borderRadius: 26, height: 52, width: 52 },
   shutterOuter: {
     alignItems: "center",
     borderColor: heritageColors.goldLight,
     borderRadius: 40,
     borderWidth: 2,
-    height: 80,
+    height: 68,
     justifyContent: "center",
-    width: 80,
+    width: 68,
   },
 });
